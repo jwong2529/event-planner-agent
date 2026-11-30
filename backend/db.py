@@ -1,0 +1,69 @@
+import sqlite3
+from contextlib import contextmanager
+from backend.config import DATABASE_URL
+
+
+def get_db_path() -> str:
+    prefix = "sqlite:///"
+    if DATABASE_URL.startswith(prefix):
+        return DATABASE_URL[len(prefix):]
+    return DATABASE_URL
+
+
+@contextmanager
+def get_connection():
+    conn = sqlite3.connect(get_db_path())
+    conn.row_factory = sqlite3.Row
+    try:
+        yield conn
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def init_db() -> None:
+    with get_connection() as conn:
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS users (
+                user_id TEXT PRIMARY KEY,
+                email TEXT UNIQUE NOT NULL,
+                display_name TEXT NOT NULL,
+                oauth_token_json TEXT
+            );
+
+            CREATE TABLE IF NOT EXISTS user_preferences (
+                user_id TEXT PRIMARY KEY,
+                dietary_restrictions TEXT NOT NULL DEFAULT '[]',
+                budget_preference TEXT,
+                preferred_neighborhoods TEXT NOT NULL DEFAULT '[]',
+                liked_activities TEXT NOT NULL DEFAULT '[]',
+                disliked_activities TEXT NOT NULL DEFAULT '[]',
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (user_id) REFERENCES users (user_id)
+            );
+
+            CREATE TABLE IF NOT EXISTS plan_history (
+                history_id TEXT PRIMARY KEY,
+                participant_ids TEXT NOT NULL,
+                venue_name TEXT NOT NULL,
+                category TEXT NOT NULL,
+                status TEXT NOT NULL,
+                feedback TEXT,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+
+            CREATE TABLE IF NOT EXISTS scheduled_events (
+                event_id TEXT PRIMARY KEY,
+                calendar_event_id TEXT,
+                title TEXT NOT NULL,
+                participant_ids TEXT NOT NULL,
+                start_iso TEXT NOT NULL,
+                end_iso TEXT NOT NULL,
+                venue_name TEXT NOT NULL,
+                neighborhood TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'confirmed',
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+            """
+        )
