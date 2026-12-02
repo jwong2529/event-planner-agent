@@ -1,8 +1,165 @@
-async def get_hourly_forecast(city: str, start_iso: str, end_iso: str) -> dict:
+from datetime import datetime
+from typing import Optional
+import httpx
+
+GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search"
+FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
+RAIN_LIKELY_THRESHOLD = 40
+
+WMO_CONDITIONS = {
+    0: "Clear sky",
+    1: "Mainly clear",
+    2: "Partly cloudy",
+    3: "Overcast",
+    45: "Foggy",
+    48: "Foggy",
+    51: "Light drizzle",
+    53: "Moderate drizzle",
+    55: "Dense drizzle",
+    61: "Light rain",
+    63: "Moderate rain",
+    65: "Heavy rain",
+    71: "Light snow",
+    73: "Moderate snow",
+    75: "Heavy snow",
+    80: "Rain showers",
+    81: "Moderate rain showers",
+    82: "Violent rain showers",
+    95: "Thunderstorm",
+    96: "Thunderstorm with hail",
+    99: "Thunderstorm with hail",
+}
+
+
+def _describe_weather_code(code: Optional[int]) -> str:
+    if code is None:
+        return "Unknown conditions"
+    return WMO_CONDITIONS.get(code, "Cloudy")
+
+
+def _fallback_response(city: str, start_iso: str, end_iso: str, reason: str) -> dict:
     return {
         "city": city,
         "start_iso": start_iso,
         "end_iso": end_iso,
-        "summary": "Forecast not yet connected",
+        "summary": f"Weather unavailable: {reason}",
+        "condition": "Unknown",
+        "average_temp_f": None,
         "precipitation_probability": 0,
+        "rain_likely": False,
+        "hourly": [],
+        "error": reason,
+    }
+
+
+async def _geocode_city(client: httpx.AsyncClient, city: str) -> Optional[dict]:
+    response = await client.get(
+        GEOCODING_URL,
+        params={"name": city, "count": 1, "language": "en", "format": "json"},
+    )
+    response.raise_for_status()
+    results = response.json().get("results") or []
+    return results[0] if results else None
+
+
+def _filter_hourly_window(hourly_data: dict, start_dt: datetime, end_dt: datetime) -> list[dict]:
+    times = hourly_data.get("time") or []
+    temps = hourly_data.get("temperature_2m") or []
+    probs = hourly_data.get("precipitation_probability") or []
+    codes = hourly_data.get("weather_code") or []
+
+    window_start = start_dt.replace(minute=0, second=0, microsecond=0)
+    entries = []
+    for idx, time_str in enumerate(times):
+        hour_dt = datetime.fromisoformat(time_str)
+        if window_start <= hour_dt <= end_dt:
+            temp = temps[idx] if idx < len(temps) else None
+            prob = probs[idx] if idx < len(probs) else 0
+            code = codes[idx] if idx < len(codes) else None
+            entries.append(
+                {
+                    "time": time_str,
+                    "temperature_f": temp,
+                    "precipitation_probability": prob or 0,
+                    "condition": _describe_weather_code(code),
+                    "weather_code": code,
+                }
+            )
+    return entries
+
+
+async def get_hourly_forecast(
+    city: str,
+    start_iso: str,
+    end_iso: str,
+    client: Optional[httpx.AsyncClient] = None,
+) -> dict:
+    cleaned_city = city.strip()
+    if not cleaned_city:
+        return _fallback_response(city, start_iso, end_iso, "City name is required")
+
+    try:
+        start_dt = datetime.fromisoformat(start_iso).replace(tzinfo=None)
+        end_dt = datetime.fromisoformat(end_iso).replace(tzinfo=None)
+    except ValueError:
+        return _fallback_response(cleaned_city, start_iso, end_iso, "Invalid ISO timestamp")
+
+    if end_dt < start_dt:
+        return _fallback_response(cleaned_city, start_iso, end_iso, "End time must be after start time")
+
+    owns_client = client is None
+    active_client = client or httpx.AsyncClient(timeout=10.0)
+
+    try:
+        location = await _geocode_city(active_client, cleaned_city)
+        if not location:
+            return _fallback_response(cleaned_city, start_iso, end_iso, f"City '{cleaned_city}' not found")
+
+        forecast_resp = await active_client.get(
+            FORECAST_URL,
+            params={
+                "latitude": location["latitude"],
+                "longitude": location["longitude"],
+                "hourly": "temperature_2m,precipitation_probability,weather_code",
+                "temperature_unit": "fahrenheit",
+                "timezone": "auto",
+                "start_date": start_dt.date().isoformat(),
+                "end_date": end_dt.date().isoformat(),
+            },
+        )
+        forecast_resp.raise_for_status()
+        hourly_data = forecast_resp.json().get("hourly") or {}
+    except httpx.HTTPError as exc:
+        return _fallback_response(cleaned_city, start_iso, end_iso, f"Weather API request failed: {exc}")
+    finally:
+        if owns_client:
+            await active_client.aclose()
+
+    window_hours = _filter_hourly_window(hourly_data, start_dt, end_dt)
+    if not window_hours:
+        return _fallback_response(cleaned_city, start_iso, end_iso, "No forecast hours in requested window")
+
+    probs = [h["precipitation_probability"] for h in window_hours]
+    temps = [h["temperature_f"] for h in window_hours if h["temperature_f"] is not None]
+    max_prob = max(probs)
+    avg_temp = round(sum(temps) / len(temps), 1) if temps else None
+    rain_likely = max_prob >= RAIN_LIKELY_THRESHOLD
+    primary_condition = window_hours[0]["condition"]
+
+    temp_text = f"{avg_temp}F" if avg_temp is not None else "N/A"
+    summary = f"{primary_condition}, ~{temp_text}, {max_prob}% chance of rain"
+    if rain_likely:
+        summary += " (indoor backup recommended)"
+
+    return {
+        "city": location.get("name", cleaned_city),
+        "start_iso": start_iso,
+        "end_iso": end_iso,
+        "summary": summary,
+        "condition": primary_condition,
+        "average_temp_f": avg_temp,
+        "precipitation_probability": max_prob,
+        "rain_likely": rain_likely,
+        "hourly": window_hours,
+        "error": None,
     }
