@@ -1,0 +1,149 @@
+import { useState } from "react";
+
+function splitCsv(value) {
+  return value
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+export default function PreferencesPanel({ profiles, participants, onSaveProfile }) {
+  const [userId, setUserId] = useState("");
+  const [email, setEmail] = useState("");
+  const [displayName, setDisplayName] = useState("");
+  const [budget, setBudget] = useState("");
+  const [liked, setLiked] = useState("");
+  const [disliked, setDisliked] = useState("");
+  const [neighborhoods, setNeighborhoods] = useState("");
+  const [dietary, setDietary] = useState("");
+  const [status, setStatus] = useState("");
+
+  const matchingProfiles = profiles.filter(
+    (p) => participants.includes(p.user_id) || participants.includes(p.email)
+  );
+
+  async function handleSubmit(e) {
+    e.preventDefault();
+    setStatus("Saving...");
+    try {
+      await onSaveProfile({
+        user_id: userId.trim(),
+        email: email.trim(),
+        display_name: displayName.trim(),
+        budget_preference: budget.trim() || null,
+        liked_activities: splitCsv(liked),
+        disliked_activities: splitCsv(disliked),
+        preferred_neighborhoods: splitCsv(neighborhoods),
+        dietary_restrictions: splitCsv(dietary),
+      });
+      setStatus("Saved.");
+    } catch (err) {
+      setStatus(`Error: ${err.message}`);
+    }
+  }
+
+  return (
+    <section className="panel preferences-panel">
+      <h2>Participant Preferences</h2>
+
+      {matchingProfiles.length === 0 ? (
+        <p className="empty-state">No saved preferences for selected participants yet.</p>
+      ) : (
+        <ul>
+          {matchingProfiles.map((profile) => (
+            <li key={profile.user_id}>
+              <strong>{profile.display_name}</strong> ({profile.email})
+              <div>Likes: {profile.liked_activities.join(", ") || "None"}</div>
+              <div>Dislikes: {profile.disliked_activities.join(", ") || "None"}</div>
+              <div>Neighborhoods: {profile.preferred_neighborhoods.join(", ") || "Any"}</div>
+              <div>Dietary: {profile.dietary_restrictions.join(", ") || "None"}</div>
+              <div>Budget: {profile.budget_preference || "Any"}</div>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <form onSubmit={handleSubmit}>
+        <h3>Save / Update Preferences</h3>
+        <div>
+          <label htmlFor="pref-user-id">User ID</label>
+          <input
+            id="pref-user-id"
+            type="text"
+            value={userId}
+            onChange={(e) => setUserId(e.target.value)}
+            required
+          />
+        </div>
+        <div>
+          <label htmlFor="pref-email">Email</label>
+          <input
+            id="pref-email"
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
+          />
+        </div>
+        <div>
+          <label htmlFor="pref-name">Display Name</label>
+          <input
+            id="pref-name"
+            type="text"
+            value={displayName}
+            onChange={(e) => setDisplayName(e.target.value)}
+            required
+          />
+        </div>
+        <div>
+          <label htmlFor="pref-budget">Budget</label>
+          <input
+            id="pref-budget"
+            type="text"
+            value={budget}
+            onChange={(e) => setBudget(e.target.value)}
+            placeholder="$, $$, $$$"
+          />
+        </div>
+        <div>
+          <label htmlFor="pref-liked">Liked Activities (comma-separated)</label>
+          <input
+            id="pref-liked"
+            type="text"
+            value={liked}
+            onChange={(e) => setLiked(e.target.value)}
+          />
+        </div>
+        <div>
+          <label htmlFor="pref-disliked">Disliked Activities (comma-separated)</label>
+          <input
+            id="pref-disliked"
+            type="text"
+            value={disliked}
+            onChange={(e) => setDisliked(e.target.value)}
+          />
+        </div>
+        <div>
+          <label htmlFor="pref-neighborhoods">Preferred Neighborhoods (comma-separated)</label>
+          <input
+            id="pref-neighborhoods"
+            type="text"
+            value={neighborhoods}
+            onChange={(e) => setNeighborhoods(e.target.value)}
+          />
+        </div>
+        <div>
+          <label htmlFor="pref-dietary">Dietary Restrictions (comma-separated)</label>
+          <input
+            id="pref-dietary"
+            type="text"
+            value={dietary}
+            onChange={(e) => setDietary(e.target.value)}
+          />
+        </div>
+        <button type="submit">Save Preferences</button>
+        {status && <span> {status}</span>}
+      </form>
+    </section>
+  );
+}
