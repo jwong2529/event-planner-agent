@@ -16,6 +16,24 @@ export function checkHealth() {
   return request("/health");
 }
 
+export function fetchUsers() {
+  return request("/users");
+}
+
+export function updateUserPreferences(userId, profile) {
+  return request(`/users/${encodeURIComponent(userId)}/preferences`, {
+    method: "PUT",
+    body: JSON.stringify(profile),
+  });
+}
+
+export function extractUserPreferences(userId, eventSummaries) {
+  return request(`/users/${encodeURIComponent(userId)}/extract-preferences`, {
+    method: "POST",
+    body: JSON.stringify({ event_summaries: eventSummaries }),
+  });
+}
+
 export function sendChatMessage(payload) {
   return request("/chat", {
     method: "POST",

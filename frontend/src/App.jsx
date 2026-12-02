@@ -1,17 +1,38 @@
-import { useState } from "react";
-import { confirmProposal, sendChatMessage } from "./api/client.js";
+import { useEffect, useState } from "react";
+import {
+  confirmProposal,
+  fetchUsers,
+  sendChatMessage,
+  updateUserPreferences,
+} from "./api/client.js";
 import ChatPanel from "./components/ChatPanel.jsx";
 import ParticipantSelector from "./components/ParticipantSelector.jsx";
+import PreferencesPanel from "./components/PreferencesPanel.jsx";
 import ProgressSidebar from "./components/ProgressSidebar.jsx";
 
 export default function App() {
   const [sessionId] = useState(() => crypto.randomUUID());
-  const [city, setCity] = useState("New York");
-  const [participants, setParticipants] = useState(["alice@example.com", "bob@example.com"]);
+  const [city, setCity] = useState("");
+  const [participants, setParticipants] = useState([]);
+  const [profiles, setProfiles] = useState([]);
   const [messages, setMessages] = useState([]);
   const [proposals, setProposals] = useState([]);
   const [steps, setSteps] = useState([]);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    fetchUsers()
+      .then(setProfiles)
+      .catch(() => {});
+  }, []);
+
+  async function handleSaveProfile(profile) {
+    const saved = await updateUserPreferences(profile.user_id, profile);
+    setProfiles((prev) => {
+      const others = prev.filter((p) => p.user_id !== saved.user_id);
+      return [...others, saved];
+    });
+  }
 
   async function handleSend(text) {
     if (participants.length < 2) {
@@ -69,13 +90,18 @@ export default function App() {
   return (
     <div className="app-shell">
       <header className="app-header">
-        <h1>AI Event Planner</h1>
+        <h1>Event Planner</h1>
       </header>
       <ParticipantSelector
         participants={participants}
         onChange={setParticipants}
         city={city}
         onCityChange={setCity}
+      />
+      <PreferencesPanel
+        profiles={profiles}
+        participants={participants}
+        onSaveProfile={handleSaveProfile}
       />
       <main className="main-grid">
         <ChatPanel
