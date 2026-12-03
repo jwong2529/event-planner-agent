@@ -67,7 +67,9 @@ function ScheduledEventCard({ event, onUpdate }) {
       <h3>{event.title}</h3>
       <p>{event.venue_name}</p>
       <p>{eventTimeFormat.formatRange(new Date(event.start_iso), new Date(event.end_iso))}</p>
-      <p role="status">{event.status === "rescheduled" ? "Rescheduled" : cancelled ? "Cancelled" : "Confirmed"}</p>
+      <p className={`event-status ${event.status}`} role="status">
+        {event.status === "rescheduled" ? "Rescheduled" : cancelled ? "Cancelled" : "Confirmed"}
+      </p>
 
       {!cancelled && action === null && (
         <div>
@@ -106,9 +108,9 @@ function ScheduledEventCard({ event, onUpdate }) {
 
 export default function ScheduledEventsPanel({ events, onUpdate }) {
   return (
-    <section className="panel" aria-labelledby="scheduled-events-heading">
+    <section className="panel scheduled-events" aria-labelledby="scheduled-events-heading">
       <h2 id="scheduled-events-heading">Scheduled events</h2>
-      {events.length === 0 && <p>Confirmed plans will appear here.</p>}
+      {events.length === 0 && <p className="empty-state">Confirmed plans will appear here.</p>}
       <div className="proposals-grid">
         {events.map((event) => (
           <ScheduledEventCard key={event.event_id} event={event} onUpdate={onUpdate} />
