@@ -1,5 +1,7 @@
 const API_BASE = "/api";
 
+export const googleCalendarLoginUrl = `${API_BASE}/auth/login`;
+
 async function request(path, options = {}) {
   const response = await fetch(`${API_BASE}${path}`, {
     headers: { "Content-Type": "application/json", ...options.headers },
@@ -7,7 +9,14 @@ async function request(path, options = {}) {
   });
   if (!response.ok) {
     const text = await response.text();
-    throw new Error(text || `Request failed with status ${response.status}`);
+    let message = text;
+    try {
+      const detail = JSON.parse(text)?.detail;
+      if (typeof detail === "string") message = detail;
+    } catch {
+      // Some endpoints return plain text errors.
+    }
+    throw new Error(message || `Request failed with status ${response.status}`);
   }
   return response.json();
 }

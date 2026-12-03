@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import {
   confirmProposal,
   fetchUsers,
+  googleCalendarLoginUrl,
   sendChatMessage,
   updateUserPreferences,
 } from "./api/client.js";
@@ -9,6 +10,18 @@ import ChatPanel from "./components/ChatPanel.jsx";
 import ParticipantSelector from "./components/ParticipantSelector.jsx";
 import PreferencesPanel from "./components/PreferencesPanel.jsx";
 import ProgressSidebar from "./components/ProgressSidebar.jsx";
+import ScheduledEventsPanel from "./components/ScheduledEventsPanel.jsx";
+
+const SCHEDULED_EVENTS_KEY = "planner.scheduledEvents";
+
+function readScheduledEvents() {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(SCHEDULED_EVENTS_KEY));
+    return Array.isArray(saved) ? saved : [];
+  } catch {
+    return [];
+  }
+}
 
 export default function App() {
   const [sessionId] = useState(() => crypto.randomUUID());
@@ -19,12 +32,40 @@ export default function App() {
   const [proposals, setProposals] = useState([]);
   const [steps, setSteps] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [scheduledEvents, setScheduledEvents] = useState(readScheduledEvents);
+  const [calendarConnection] = useState(
+    () => new URLSearchParams(window.location.search).get("calendar_connection"),
+  );
 
   useEffect(() => {
     fetchUsers()
       .then(setProfiles)
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (calendarConnection === null) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("calendar_connection");
+    window.history.replaceState(window.history.state, "", url);
+  }, [calendarConnection]);
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(SCHEDULED_EVENTS_KEY, JSON.stringify(scheduledEvents));
+    } catch {
+      // Event controls still work when browser storage is unavailable.
+    }
+  }, [scheduledEvents]);
+
+  function saveScheduledEvent(event) {
+    setScheduledEvents((previous) => {
+      if (!previous.some((saved) => saved.event_id === event.event_id)) {
+        return [...previous, event];
+      }
+      return previous.map((saved) => saved.event_id === event.event_id ? event : saved);
+    });
+  }
 
   async function handleSaveProfile(profile) {
     const saved = await updateUserPreferences(profile.user_id, profile);
@@ -72,6 +113,7 @@ export default function App() {
         proposal,
         participant_ids: participants,
       });
+      saveScheduledEvent(result);
       setMessages((prev) => [
         ...prev,
         {
@@ -91,6 +133,10 @@ export default function App() {
     <div className="app-shell">
       <header className="app-header">
         <h1>Event Planner</h1>
+        <a href={googleCalendarLoginUrl}>Connect Google Calendar</a>
+        {calendarConnection === "unavailable" && <p role="status">Google Calendar connection is coming soon.</p>}
+        {calendarConnection === "connected" && <p role="status">Google Calendar connected.</p>}
+        {calendarConnection === "error" && <p role="alert">Couldn’t connect Google Calendar. Try again.</p>}
       </header>
       <ParticipantSelector
         participants={participants}
@@ -113,6 +159,7 @@ export default function App() {
         />
         <ProgressSidebar steps={steps} />
       </main>
+      <ScheduledEventsPanel events={scheduledEvents} onUpdate={saveScheduledEvent} />
     </div>
   );
 }
