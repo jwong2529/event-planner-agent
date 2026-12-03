@@ -132,11 +132,19 @@ export default function App() {
   return (
     <div className="app-shell">
       <header className="app-header">
-        <h1>Event Planner</h1>
-        <a href={googleCalendarLoginUrl}>Connect Google Calendar</a>
-        {calendarConnection === "unavailable" && <p role="status">Google Calendar connection is coming soon.</p>}
-        {calendarConnection === "connected" && <p role="status">Google Calendar connected.</p>}
-        {calendarConnection === "error" && <p role="alert">Couldn’t connect Google Calendar. Try again.</p>}
+        <div>
+          <h1>Event Planner</h1>
+          <p>Find a time and place for your group.</p>
+        </div>
+        <div className="calendar-connection">
+          <a className="calendar-link" href={googleCalendarLoginUrl}>
+            <span className="calendar-icon" aria-hidden="true" />
+            Connect Google Calendar
+          </a>
+          {calendarConnection === "unavailable" && <p role="status">Google Calendar connection is coming soon.</p>}
+          {calendarConnection === "connected" && <p role="status">Google Calendar connected.</p>}
+          {calendarConnection === "error" && <p role="alert">Couldn’t connect Google Calendar. Try again.</p>}
+        </div>
       </header>
       <ParticipantSelector
         participants={participants}
@@ -144,22 +152,26 @@ export default function App() {
         city={city}
         onCityChange={setCity}
       />
-      <PreferencesPanel
-        profiles={profiles}
-        participants={participants}
-        onSaveProfile={handleSaveProfile}
-      />
-      <main className="main-grid">
-        <ChatPanel
-          messages={messages}
-          proposals={proposals}
-          loading={loading}
-          onSend={handleSend}
-          onConfirmProposal={handleConfirmProposal}
-        />
-        <ProgressSidebar steps={steps} />
+      <main>
+        <div className="main-grid">
+          <ChatPanel
+            messages={messages}
+            proposals={proposals}
+            loading={loading}
+            onSend={handleSend}
+            onConfirmProposal={handleConfirmProposal}
+          />
+          <div className="sidebar-stack">
+            <ProgressSidebar steps={steps} />
+            <PreferencesPanel
+              profiles={profiles}
+              participants={participants}
+              onSaveProfile={handleSaveProfile}
+            />
+          </div>
+        </div>
+        <ScheduledEventsPanel events={scheduledEvents} onUpdate={saveScheduledEvent} />
       </main>
-      <ScheduledEventsPanel events={scheduledEvents} onUpdate={saveScheduledEvent} />
     </div>
   );
 }

@@ -43,8 +43,8 @@ export default function PreferencesPanel({ profiles, participants, onSaveProfile
   }
 
   return (
-    <section className="panel preferences-panel">
-      <h2>Participant Preferences</h2>
+    <details className="panel preferences-panel">
+      <summary>Participant preferences</summary>
 
       {matchingProfiles.length === 0 ? (
         <p className="empty-state">No saved preferences for selected participants yet.</p>
@@ -144,6 +144,6 @@ export default function PreferencesPanel({ profiles, participants, onSaveProfile
         <button type="submit">Save Preferences</button>
         {status && <span> {status}</span>}
       </form>
-    </section>
+    </details>
   );
 }
