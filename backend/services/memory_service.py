@@ -1,11 +1,15 @@
 import json
 import uuid
+from collections.abc import Sequence
+from contextlib import nullcontext
+from sqlite3 import Connection
 from typing import Optional
 from google import genai
 from google.genai import types
 from backend.config import GEMINI_API_KEY
 from backend.db import get_connection
 from backend.models import PlanHistoryEntry, UserProfile
+from backend.services.calendar_privacy import CalendarHistoryInput, sanitize_calendar_summaries
 
 EXTRACTION_MODEL = "gemini-3.8-flash"
 
@@ -18,7 +22,8 @@ EXTRACTION_PROMPT = (
     "preferred_neighborhoods (list of short strings), "
     "dietary_restrictions (list of short strings), "
     "budget_preference (string like '$', '$$', '$$$' or null). "
-    "Only include items clearly supported by leisure or social events."
+    "The inputs are broad activity labels with personal details removed. "
+    "Leave any preference empty when the labels do not support it."
 )
 
 
@@ -129,9 +134,11 @@ def record_plan_history(
     status: str,
     feedback: Optional[str] = None,
     history_id: Optional[str] = None,
+    *,
+    connection: Optional[Connection] = None,
 ) -> PlanHistoryEntry:
     entry_id = history_id or str(uuid.uuid4())
-    with get_connection() as conn:
+    with (get_connection() if connection is None else nullcontext(connection)) as conn:
         conn.execute(
             """
             INSERT INTO plan_history (history_id, participant_ids, venue_name, category, status, feedback)
@@ -203,11 +210,11 @@ def _empty_extraction() -> dict:
 
 
 def extract_preferences_from_events(
-    event_summaries: list[str],
+    event_summaries: Sequence[CalendarHistoryInput],
     client: Optional[genai.Client] = None,
     api_key: Optional[str] = None,
 ) -> dict:
-    cleaned_events = [e.strip() for e in event_summaries if e and e.strip()]
+    cleaned_events = sanitize_calendar_summaries(event_summaries)
     if not cleaned_events:
         return _empty_extraction()
 

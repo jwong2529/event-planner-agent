@@ -1,5 +1,6 @@
 import json
 from types import SimpleNamespace
+from unittest.mock import Mock
 import pytest
 from backend import db
 from backend.models import UserProfile
@@ -115,3 +116,37 @@ def test_extract_preferences_handles_empty_or_missing_key():
         memory_service.extract_preferences_from_events(["Coffee at Cafe"], api_key="")["liked_activities"]
         == []
     )
+
+
+def test_preference_extraction_only_sends_fixed_activity_labels():
+    generate_content = Mock(return_value=SimpleNamespace(text="{}"))
+    client = SimpleNamespace(models=SimpleNamespace(generate_content=generate_content))
+
+    memory_service.extract_preferences_from_events(
+        [
+            "Coffee with Alice alice@example.com https://example.com/private\nPrivate note about Bob",
+            "Meeting with Charlie",
+            "https://example.com/museum",
+            {
+                "summary": "Exhibit with Dana",
+                "description": "Private notes about karaoke",
+                "location": "https://example.com/parks",
+                "htmlLink": "https://example.com/calendar",
+                "hangoutLink": "https://example.com/meeting",
+                "attendees": [{"displayName": "Charlie", "email": "charlie@example.com"}],
+                "organizer": {"displayName": "Evan"},
+                "extendedProperties": {"private": {"notes": "Do not share"}},
+            },
+            {"summary": "Dinner with Alex", "visibility": "private"},
+            {"summary": "Theater", "visibility": "confidential"},
+            {"summary": "Concert", "status": "cancelled"},
+        ],
+        client=client,
+    )
+
+    prompt = generate_content.call_args.kwargs["contents"]
+    assert prompt.split("\n\nEvents:\n")[1] == "- coffee\n- museums and exhibitions"
+
+    generate_content.reset_mock()
+    memory_service.extract_preferences_from_events(["Private appointment with Alice"], client=client)
+    generate_content.assert_not_called()

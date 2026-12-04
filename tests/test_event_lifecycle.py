@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from unittest.mock import Mock
 
 import pytest
@@ -5,7 +6,9 @@ from fastapi.testclient import TestClient
 
 from backend import db
 from backend.main import app
+from backend.services import calendar_service
 from backend.services.event_service import CalendarProvider, CalendarProviderError, get_calendar_provider
+from backend.services.memory_service import get_recent_plan_history
 
 
 @pytest.fixture
@@ -71,6 +74,12 @@ def test_confirm_reschedule_cancel_and_retry(client):
     assert cancelled["start_iso"] == moved["start_iso"]
     assert client.post("/api/calendar/cancel", json={"event_id": event_id}).json() == cancelled
     assert client.patch("/api/calendar/reschedule", json=move_request(event_id)).status_code == 409
+    history = get_recent_plan_history(["alice"])
+    assert [(item.status, item.category) for item in history] == [
+        ("cancelled", "cafe"),
+        ("rescheduled", "cafe"),
+        ("accepted", "cafe"),
+    ]
 
 
 def test_local_conflict_clears_after_cancellation(client):
@@ -127,3 +136,36 @@ def test_cancel_failure_keeps_event_active(client, monkeypatch):
     event, reason = provider.cancel.call_args.args
     assert event.calendar_event_id == "provider-event"
     assert reason == "Change of plans"
+
+
+def test_availability_uses_current_local_event_times(client, monkeypatch):
+    class FixedDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2030, 1, 2, 5, tzinfo=timezone.utc).astimezone(tz)
+
+    monkeypatch.setattr(calendar_service, "datetime", FixedDatetime)
+    params = {
+        "participant_ids": "alice,charlie",
+        "event_timezone": "America/New_York",
+        "days_ahead": 1,
+    }
+    event_id = client.post("/api/calendar/confirm", json=proposal()).json()["event_id"]
+    response = client.get("/api/calendar/availability", params=params)
+    assert response.status_code == 200
+    assert response.json()["source"] == "local"
+    assert [window["duration_minutes"] for window in response.json()["windows"]] == [240, 390]
+
+    move = {
+        "event_id": event_id,
+        "new_start_iso": "2030-01-02T11:00:00-05:00",
+        "new_end_iso": "2030-01-02T13:00:00-05:00",
+    }
+    assert client.patch("/api/calendar/reschedule", json=move).status_code == 200
+    windows = client.get("/api/calendar/availability", params=params).json()["windows"]
+    assert [window["duration_minutes"] for window in windows] == [540]
+
+    assert client.post("/api/calendar/cancel", json={"event_id": event_id}).status_code == 200
+    windows = client.get("/api/calendar/availability", params=params).json()["windows"]
+    assert [window["duration_minutes"] for window in windows] == [720]
+    assert client.get("/api/calendar/availability", params={**params, "event_timezone": "Bad/Zone"}).status_code == 422

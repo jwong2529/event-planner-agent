@@ -9,6 +9,7 @@ from backend.models import (
     ScheduledEvent,
 )
 from backend.services import event_service
+from backend.services.calendar_service import find_shared_free_windows
 
 router = APIRouter(prefix="/api/calendar", tags=["calendar"])
 CalendarProvider = Annotated[event_service.CalendarProvider, Depends(event_service.get_calendar_provider)]
@@ -29,9 +30,16 @@ def _handle_event_errors():
 
 
 @router.get("/availability")
-def get_availability(participant_ids: str):
-    ids = [p.strip() for p in participant_ids.split(",") if p.strip()]
-    return {"participant_ids": ids, "windows": []}
+def get_availability(
+    participant_ids: str,
+    event_timezone: str = "UTC",
+    days_ahead: int = 7,
+    min_duration_minutes: int = 90,
+):
+    ids = list(dict.fromkeys(p.strip() for p in participant_ids.split(",") if p.strip()))
+    with _handle_event_errors():
+        windows = find_shared_free_windows(ids, days_ahead, min_duration_minutes, event_timezone)
+    return {"participant_ids": ids, "windows": windows, "source": "local"}
 
 
 @router.post("/confirm", response_model=ScheduledEvent)
