@@ -1,8 +1,9 @@
 from collections.abc import Iterable
 from datetime import datetime, time, timedelta, timezone
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from backend.models import TimeWindow
+from backend.services.event_service import get_local_busy_intervals
 
 
 def calculate_google_freebusy_windows(
@@ -73,7 +74,10 @@ def calculate_shared_free_windows(
     if start_utc >= end_utc or min_duration_minutes <= 0:
         raise ValueError("Expected an increasing date range and a positive minimum duration")
 
-    city_zone = ZoneInfo(event_timezone)
+    try:
+        city_zone = ZoneInfo(event_timezone)
+    except (ZoneInfoNotFoundError, ValueError) as exc:
+        raise ValueError("Use a valid IANA time zone, such as America/New_York") from exc
     busy = sorted((_as_utc(start), _as_utc(end)) for start, end in busy_intervals)
     if any(start >= end for start, end in busy):
         raise ValueError("Busy intervals must have increasing timestamps")
@@ -116,5 +120,20 @@ def find_shared_free_windows(
     participant_ids: list[str],
     days_ahead: int = 7,
     min_duration_minutes: int = 90,
+    event_timezone: str = "UTC",
 ) -> list[TimeWindow]:
-    return []
+    """Find shared availability based on events scheduled in this app."""
+    ids = list(dict.fromkeys(participant.strip() for participant in participant_ids))
+    if "" in ids or len(ids) < 2:
+        raise ValueError("At least two distinct participant IDs are required")
+    if not 1 <= days_ahead <= 7 or min_duration_minutes < 1:
+        raise ValueError("Specify one to seven days and a positive minimum duration")
+
+    start = datetime.now(timezone.utc)
+    return calculate_shared_free_windows(
+        get_local_busy_intervals(ids),
+        start,
+        start + timedelta(days=days_ahead),
+        event_timezone,
+        min_duration_minutes,
+    )

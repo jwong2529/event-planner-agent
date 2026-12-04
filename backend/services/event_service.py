@@ -1,4 +1,5 @@
 import json
+from collections.abc import Iterator
 from datetime import datetime, timezone
 from sqlite3 import Connection
 from typing import Protocol
@@ -6,6 +7,7 @@ from uuid import NAMESPACE_URL, uuid5
 
 from backend.db import get_connection
 from backend.models import CancelEventRequest, ConfirmEventRequest, RescheduleEventRequest, ScheduledEvent
+from backend.services.memory_service import record_plan_history
 
 
 class EventConflict(ValueError):
@@ -69,21 +71,52 @@ def _read_event(conn: Connection, event_id: str) -> ScheduledEvent | None:
     return ScheduledEvent.model_validate(values)
 
 
-def _ensure_available(conn: Connection, event: ScheduledEvent) -> None:
-    start, end = _parse_timestamp(event.start_iso), _parse_timestamp(event.end_iso)
-    participants = set(event.participant_ids)
+def _active_busy_intervals(
+    conn: Connection, participants: set[str], exclude_event_id: str = ""
+) -> Iterator[tuple[datetime, datetime]]:
     rows = conn.execute(
         """
         SELECT participant_ids, start_iso, end_iso FROM scheduled_events
         WHERE event_id != ? AND status IN ('confirmed', 'rescheduled')
         """,
-        (event.event_id,),
+        (exclude_event_id,),
     )
     for row in rows:
-        if participants.intersection(json.loads(row["participant_ids"])) and (
-            start < _parse_timestamp(row["end_iso"]) and _parse_timestamp(row["start_iso"]) < end
-        ):
+        if participants.intersection(json.loads(row["participant_ids"])):
+            yield _parse_timestamp(row["start_iso"]), _parse_timestamp(row["end_iso"])
+
+
+def get_local_busy_intervals(participant_ids: list[str]) -> list[tuple[datetime, datetime]]:
+    with get_connection() as conn:
+        return list(_active_busy_intervals(conn, set(participant_ids)))
+
+
+def _ensure_available(conn: Connection, event: ScheduledEvent) -> None:
+    start, end = _parse_timestamp(event.start_iso), _parse_timestamp(event.end_iso)
+    for busy_start, busy_end in _active_busy_intervals(conn, set(event.participant_ids), event.event_id):
+        if start < busy_end and busy_start < end:
             raise EventConflict("A participant already has an event during that time")
+
+
+def _record_event_change(
+    conn: Connection, event: ScheduledEvent, *, category: str | None = None
+) -> None:
+    acceptance_id = f"{event.event_id}:accepted"
+    if event.status == "confirmed":
+        record_plan_history(
+            event.participant_ids, event.venue_name, category or "unknown", "accepted",
+            history_id=acceptance_id, connection=conn,
+        )
+        return
+
+    # Events created before lifecycle logging may have no acceptance entry.
+    accepted = conn.execute(
+        "SELECT category FROM plan_history WHERE history_id = ?", (acceptance_id,)
+    ).fetchone()
+    record_plan_history(
+        event.participant_ids, event.venue_name, accepted["category"] if accepted else "unknown",
+        event.status, connection=conn,
+    )
 
 
 def confirm_event(payload: ConfirmEventRequest, provider: CalendarProvider) -> ScheduledEvent:
@@ -128,6 +161,7 @@ def confirm_event(payload: ConfirmEventRequest, provider: CalendarProvider) -> S
             """,
             values,
         )
+        _record_event_change(conn, event, category=proposal.venue.category)
     return event
 
 
@@ -151,6 +185,7 @@ def reschedule_event(payload: RescheduleEventRequest, provider: CalendarProvider
             "UPDATE scheduled_events SET start_iso = ?, end_iso = ?, status = ? WHERE event_id = ?",
             (start, end, updated.status, updated.event_id),
         )
+        _record_event_change(conn, updated)
     return updated
 
 
@@ -166,4 +201,5 @@ def cancel_event(payload: CancelEventRequest, provider: CalendarProvider) -> Sch
             conn.execute(
                 "UPDATE scheduled_events SET status = ? WHERE event_id = ?", (event.status, event.event_id)
             )
+            _record_event_change(conn, event)
     return event

@@ -12,7 +12,7 @@ router = APIRouter(prefix="/api/users", tags=["users"])
 
 
 class ExtractPreferencesRequest(BaseModel):
-    event_summaries: list[str]
+    event_summaries: list[str | dict[str, object]]
 
 
 @router.get("", response_model=list[UserProfile])
