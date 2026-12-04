@@ -201,3 +201,22 @@ button.primary-btn:hover:not(:disabled) { background: #183f30; }
   .participant-bar { grid-template-columns: minmax(0, 1fr); }
   .panel { padding: 16px; }
 }
+
+.availability-panel form,
+.history-import {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+  justify-items: start;
+}
+
+.availability-panel form > div { width: 100%; }
+
+.availability-panel [role="alert"],
+.availability-panel [role="status"] {
+  margin-top: 10px;
+  font-size: .925rem;
+}
+
+.availability-panel ul { padding-left: 18px; margin-bottom: 0; }
+.availability-panel li + li { margin-top: 6px; }

@@ -65,5 +65,27 @@ def init_db() -> None:
                 status TEXT NOT NULL DEFAULT 'confirmed',
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
+
+            CREATE TABLE IF NOT EXISTS google_accounts (
+                user_id TEXT PRIMARY KEY REFERENCES users(user_id),
+                google_subject TEXT NOT NULL UNIQUE
+            );
+
+            CREATE TABLE IF NOT EXISTS google_oauth_attempts (
+                state_hash TEXT PRIMARY KEY,
+                verifier TEXT NOT NULL,
+                expires_at INTEGER NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS google_sessions (
+                session_hash TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL REFERENCES google_accounts(user_id),
+                expires_at INTEGER NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS google_event_owners (
+                event_id TEXT PRIMARY KEY REFERENCES scheduled_events(event_id),
+                user_id TEXT NOT NULL REFERENCES google_accounts(user_id)
+            );
             """
         )

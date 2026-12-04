@@ -6,14 +6,16 @@ from fastapi.testclient import TestClient
 
 from backend import db
 from backend.main import app
-from backend.services import calendar_service
-from backend.services.event_service import CalendarProvider, CalendarProviderError, get_calendar_provider
+from backend.routers.calendar import get_calendar_provider
+from backend.services import calendar_service, google_auth
+from backend.services.event_service import CalendarProvider, CalendarProviderError
 from backend.services.memory_service import get_recent_plan_history
 
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     monkeypatch.setattr(db, "DATABASE_URL", f"sqlite:///{tmp_path / 'planner.db'}")
+    monkeypatch.setattr(google_auth, "configured", lambda: False)
     with TestClient(app) as test_client:
         yield test_client
 

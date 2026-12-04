@@ -39,10 +39,6 @@ class LocalCalendarProvider:
         pass
 
 
-def get_calendar_provider() -> CalendarProvider:
-    return LocalCalendarProvider()
-
-
 def _parse_timestamp(value: str) -> datetime:
     if value.endswith("Z"):
         value = value[:-1] + "+00:00"
@@ -69,6 +65,18 @@ def _read_event(conn: Connection, event_id: str) -> ScheduledEvent | None:
     values = dict(row)
     values["participant_ids"] = json.loads(values["participant_ids"])
     return ScheduledEvent.model_validate(values)
+
+
+def _event_owner(conn: Connection, event_id: str) -> str | None:
+    row = conn.execute("SELECT user_id FROM google_event_owners WHERE event_id = ?", (event_id,)).fetchone()
+    return row["user_id"] if row else None
+
+
+def _read_owned_event(conn: Connection, event_id: str, owner_id: str | None) -> ScheduledEvent:
+    event = _read_event(conn, event_id)
+    if event is None or _event_owner(conn, event_id) != owner_id:
+        raise LookupError("Event not found")
+    return event
 
 
 def _active_busy_intervals(
@@ -119,7 +127,9 @@ def _record_event_change(
     )
 
 
-def confirm_event(payload: ConfirmEventRequest, provider: CalendarProvider) -> ScheduledEvent:
+def confirm_event(
+    payload: ConfirmEventRequest, provider: CalendarProvider, *, owner_id: str | None = None,
+) -> ScheduledEvent:
     proposal = payload.proposal
     participants = list(dict.fromkeys(participant.strip() for participant in payload.participant_ids))
     if "" in participants or len(participants) < 2:
@@ -127,8 +137,11 @@ def confirm_event(payload: ConfirmEventRequest, provider: CalendarProvider) -> S
     if not payload.session_id.strip() or not proposal.proposal_id.strip():
         raise ValueError("Session and proposal IDs are required")
     start, end = _validate_times(proposal.time_window.start_iso, proposal.time_window.end_iso)
+    event_key = [payload.session_id, proposal.proposal_id]
+    if owner_id is not None:
+        event_key.insert(0, owner_id)
     event = ScheduledEvent(
-        event_id=uuid5(NAMESPACE_URL, json.dumps([payload.session_id, proposal.proposal_id])).hex,
+        event_id=uuid5(NAMESPACE_URL, json.dumps(event_key)).hex,
         title=proposal.title,
         participant_ids=participants,
         start_iso=start,
@@ -142,6 +155,8 @@ def confirm_event(payload: ConfirmEventRequest, provider: CalendarProvider) -> S
         conn.execute("BEGIN IMMEDIATE")
         existing = _read_event(conn, event.event_id)
         if existing is not None:
+            if _event_owner(conn, event.event_id) != owner_id:
+                raise LookupError("Event not found")
             if set(existing.participant_ids) != set(participants):
                 raise EventConflict("This proposal is already associated with different participants")
             return existing
@@ -161,17 +176,19 @@ def confirm_event(payload: ConfirmEventRequest, provider: CalendarProvider) -> S
             """,
             values,
         )
+        if owner_id is not None:
+            conn.execute("INSERT INTO google_event_owners VALUES (?, ?)", (event.event_id, owner_id))
         _record_event_change(conn, event, category=proposal.venue.category)
     return event
 
 
-def reschedule_event(payload: RescheduleEventRequest, provider: CalendarProvider) -> ScheduledEvent:
+def reschedule_event(
+    payload: RescheduleEventRequest, provider: CalendarProvider, *, owner_id: str | None = None,
+) -> ScheduledEvent:
     start, end = _validate_times(payload.new_start_iso, payload.new_end_iso)
     with get_connection() as conn:
         conn.execute("BEGIN IMMEDIATE")
-        current = _read_event(conn, payload.event_id)
-        if current is None:
-            raise LookupError("Event not found")
+        current = _read_owned_event(conn, payload.event_id, owner_id)
         if current.status == "cancelled":
             raise EventConflict("A cancelled event cannot be rescheduled")
         if _parse_timestamp(current.start_iso) == _parse_timestamp(start) and (
@@ -189,12 +206,12 @@ def reschedule_event(payload: RescheduleEventRequest, provider: CalendarProvider
     return updated
 
 
-def cancel_event(payload: CancelEventRequest, provider: CalendarProvider) -> ScheduledEvent:
+def cancel_event(
+    payload: CancelEventRequest, provider: CalendarProvider, *, owner_id: str | None = None,
+) -> ScheduledEvent:
     with get_connection() as conn:
         conn.execute("BEGIN IMMEDIATE")
-        event = _read_event(conn, payload.event_id)
-        if event is None:
-            raise LookupError("Event not found")
+        event = _read_owned_event(conn, payload.event_id, owner_id)
         if event.status != "cancelled":
             provider.cancel(event, payload.reason)
             event.status = "cancelled"
@@ -203,3 +220,15 @@ def cancel_event(payload: CancelEventRequest, provider: CalendarProvider) -> Sch
             )
             _record_event_change(conn, event)
     return event
+
+
+def list_google_events(owner_id: str) -> list[ScheduledEvent]:
+    with get_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT e.event_id FROM scheduled_events e JOIN google_event_owners o USING (event_id)
+            WHERE o.user_id = ? ORDER BY e.created_at DESC, e.rowid DESC
+            """,
+            (owner_id,),
+        ).fetchall()
+        return [_read_event(conn, row["event_id"]) for row in rows]
