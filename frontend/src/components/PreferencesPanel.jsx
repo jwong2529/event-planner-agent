@@ -7,7 +7,9 @@ function splitCsv(value) {
     .filter(Boolean);
 }
 
-export default function PreferencesPanel({ profiles, participants, onSaveProfile }) {
+export default function PreferencesPanel({
+  profiles, participants, onSaveProfile, calendarAccount, onImportHistory, historyStatus,
+}) {
   const [userId, setUserId] = useState("");
   const [email, setEmail] = useState("");
   const [displayName, setDisplayName] = useState("");
@@ -45,6 +47,18 @@ export default function PreferencesPanel({ profiles, participants, onSaveProfile
   return (
     <details className="panel preferences-panel">
       <summary>Participant preferences</summary>
+
+      {calendarAccount && (
+        <div className="history-import">
+          <p>Use activity labels from your last 90 days to update your preferences.</p>
+          <button type="button" disabled={historyStatus?.pending} onClick={onImportHistory}>
+            {historyStatus?.pending ? "Importing…" : "Import Calendar preferences"}
+          </button>
+          {historyStatus?.message && (
+            <p role={historyStatus.error ? "alert" : "status"}>{historyStatus.message}</p>
+          )}
+        </div>
+      )}
 
       {matchingProfiles.length === 0 ? (
         <p className="empty-state">No saved preferences for selected participants yet.</p>

@@ -27,6 +27,10 @@ EXTRACTION_PROMPT = (
 )
 
 
+class PreferenceExtractionError(RuntimeError):
+    pass
+
+
 def _row_to_user_profile(row) -> UserProfile:
     return UserProfile(
         user_id=row["user_id"],
@@ -213,6 +217,8 @@ def extract_preferences_from_events(
     event_summaries: Sequence[CalendarHistoryInput],
     client: Optional[genai.Client] = None,
     api_key: Optional[str] = None,
+    *,
+    strict: bool = False,
 ) -> dict:
     cleaned_events = sanitize_calendar_summaries(event_summaries)
     if not cleaned_events:
@@ -220,12 +226,14 @@ def extract_preferences_from_events(
 
     resolved_key = api_key if api_key is not None else GEMINI_API_KEY
     if client is None and not resolved_key:
+        if strict:
+            raise PreferenceExtractionError("Set GEMINI_API_KEY to import Calendar preferences.")
         return _empty_extraction()
 
-    active_client = client or genai.Client(api_key=resolved_key)
     events_block = "\n".join(f"- {event}" for event in cleaned_events)
 
     try:
+        active_client = client or genai.Client(api_key=resolved_key)
         response = active_client.models.generate_content(
             model=EXTRACTION_MODEL,
             contents=f"{EXTRACTION_PROMPT}\n\nEvents:\n{events_block}",
@@ -235,7 +243,11 @@ def extract_preferences_from_events(
             ),
         )
         parsed = json.loads(response.text or "{}")
-    except Exception:
+        if not isinstance(parsed, dict):
+            raise ValueError("Expected a preferences object")
+    except Exception as exc:
+        if strict:
+            raise PreferenceExtractionError("Gemini could not process Calendar preferences.") from exc
         return _empty_extraction()
 
     return {

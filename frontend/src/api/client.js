@@ -29,6 +29,26 @@ export function fetchUsers() {
   return request("/users");
 }
 
+export function fetchCalendarSession() {
+  return request("/auth/session");
+}
+
+export function fetchScheduledEvents() {
+  return request("/calendar/events");
+}
+
+export function fetchAvailability(participantIds, eventTimezone) {
+  const params = new URLSearchParams({
+    participant_ids: participantIds.join(","),
+    event_timezone: eventTimezone,
+  });
+  return request(`/calendar/availability?${params}`);
+}
+
+export function importCalendarPreferences() {
+  return request("/calendar/import-preferences", { method: "POST" });
+}
+
 export function updateUserPreferences(userId, profile) {
   return request(`/users/${encodeURIComponent(userId)}/preferences`, {
     method: "PUT",

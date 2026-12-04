@@ -1,11 +1,15 @@
 import { useEffect, useState } from "react";
 import {
   confirmProposal,
+  fetchCalendarSession,
+  fetchScheduledEvents,
   fetchUsers,
   googleCalendarLoginUrl,
+  importCalendarPreferences,
   sendChatMessage,
   updateUserPreferences,
 } from "./api/client.js";
+import AvailabilityPanel from "./components/AvailabilityPanel.jsx";
 import ChatPanel from "./components/ChatPanel.jsx";
 import ParticipantSelector from "./components/ParticipantSelector.jsx";
 import PreferencesPanel from "./components/PreferencesPanel.jsx";
@@ -33,6 +37,9 @@ export default function App() {
   const [steps, setSteps] = useState([]);
   const [loading, setLoading] = useState(false);
   const [scheduledEvents, setScheduledEvents] = useState(readScheduledEvents);
+  const [calendarSession, setCalendarSession] = useState(null);
+  const [calendarError, setCalendarError] = useState("");
+  const [historyStatus, setHistoryStatus] = useState(null);
   const [calendarConnection] = useState(
     () => new URLSearchParams(window.location.search).get("calendar_connection"),
   );
@@ -44,6 +51,28 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    let active = true;
+    async function loadCalendar() {
+      try {
+        const session = await fetchCalendarSession();
+        const events = session.account ? await fetchScheduledEvents() : [];
+        if (!active) return;
+        if (session.enabled) setScheduledEvents(events);
+        setCalendarSession(session);
+        if (session.account) {
+          setParticipants((current) => current.includes(session.account.email)
+            ? current
+            : [session.account.email, ...current]);
+        }
+      } catch (err) {
+        if (active) setCalendarError(err.message);
+      }
+    }
+    loadCalendar();
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
     if (calendarConnection === null) return;
     const url = new URL(window.location.href);
     url.searchParams.delete("calendar_connection");
@@ -51,12 +80,13 @@ export default function App() {
   }, [calendarConnection]);
 
   useEffect(() => {
+    if (calendarSession?.enabled !== false) return;
     try {
       sessionStorage.setItem(SCHEDULED_EVENTS_KEY, JSON.stringify(scheduledEvents));
     } catch {
       // Event controls still work when browser storage is unavailable.
     }
-  }, [scheduledEvents]);
+  }, [calendarSession, scheduledEvents]);
 
   function saveScheduledEvent(event) {
     setScheduledEvents((previous) => {
@@ -69,10 +99,24 @@ export default function App() {
 
   async function handleSaveProfile(profile) {
     const saved = await updateUserPreferences(profile.user_id, profile);
+    saveProfile(saved);
+  }
+
+  function saveProfile(saved) {
     setProfiles((prev) => {
       const others = prev.filter((p) => p.user_id !== saved.user_id);
       return [...others, saved];
     });
+  }
+
+  async function handleImportHistory() {
+    setHistoryStatus({ pending: true });
+    try {
+      saveProfile(await importCalendarPreferences());
+      setHistoryStatus({ message: "Calendar history checked and preferences saved." });
+    } catch (err) {
+      setHistoryStatus({ message: err.message, error: true });
+    }
   }
 
   async function handleSend(text) {
@@ -139,11 +183,12 @@ export default function App() {
         <div className="calendar-connection">
           <a className="calendar-link" href={googleCalendarLoginUrl}>
             <span className="calendar-icon" aria-hidden="true" />
-            Connect Google Calendar
+            {calendarSession?.account ? "Switch Google account" : "Connect Google Calendar"}
           </a>
           {calendarConnection === "unavailable" && <p role="status">Google Calendar connection is coming soon.</p>}
-          {calendarConnection === "connected" && <p role="status">Google Calendar connected.</p>}
+          {calendarSession?.account && <p role="status">Connected as {calendarSession.account.email}</p>}
           {calendarConnection === "error" && <p role="alert">Couldn’t connect Google Calendar. Try again.</p>}
+          {calendarError && <p role="alert">{calendarError}</p>}
         </div>
       </header>
       <ParticipantSelector
@@ -162,15 +207,19 @@ export default function App() {
             onConfirmProposal={handleConfirmProposal}
           />
           <div className="sidebar-stack">
+            <AvailabilityPanel participants={participants} />
             <ProgressSidebar steps={steps} />
             <PreferencesPanel
               profiles={profiles}
               participants={participants}
               onSaveProfile={handleSaveProfile}
+              calendarAccount={calendarSession?.account}
+              onImportHistory={handleImportHistory}
+              historyStatus={historyStatus}
             />
           </div>
         </div>
-        <ScheduledEventsPanel events={scheduledEvents} onUpdate={saveScheduledEvent} />
+        <ScheduledEventsPanel events={calendarSession ? scheduledEvents : []} onUpdate={saveScheduledEvent} />
       </main>
     </div>
   );
