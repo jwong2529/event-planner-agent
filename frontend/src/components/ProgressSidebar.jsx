@@ -1,16 +1,20 @@
-export default function ProgressSidebar({ steps }) {
+const statusLabels = { running: "In progress", completed: "Complete", error: "Couldn’t complete" };
+
+export default function ProgressSidebar({ steps, loading }) {
   return (
     <aside className="panel progress-sidebar">
       <h2>Agent Progress</h2>
       {steps.length === 0 ? (
-        <p className="empty-state">Tool calls and agent actions will appear here.</p>
+        <p className="empty-state" role="status">
+          {loading ? "Starting planning…" : "Tool calls and agent actions will appear here."}
+        </p>
       ) : (
-        <ul className="step-list">
-          {steps.map((item, idx) => (
-            <li key={idx} className={`step-item ${item.status}`}>
+        <ul className="step-list" aria-live="polite">
+          {steps.map((item) => (
+            <li key={item.step_id} className={`step-item ${item.status}`}>
               <div className="step-title">
                 <span>{item.step}</span>
-                {item.tool_name && <code>{item.tool_name}</code>}
+                <span className="step-status">{statusLabels[item.status]}</span>
               </div>
               <p className="step-detail">{item.detail}</p>
             </li>

@@ -1,4 +1,4 @@
-export default function RecommendationCard({ proposal, onConfirm }) {
+export default function RecommendationCard({ proposal, onConfirm, disabled = false }) {
   const { venue, rain_backup: rainBackup } = proposal;
   const settingLabel = venue.is_outdoor ? "Outdoor" : "Indoor";
 
@@ -20,12 +20,12 @@ export default function RecommendationCard({ proposal, onConfirm }) {
       <p className="proposal-weather">Weather: {proposal.weather_summary}</p>
       {rainBackup && (
         <p className="proposal-backup">
-          Rain backup: {rainBackup.name} ({rainBackup.category}, {rainBackup.neighborhood})
+          Indoor backup: {rainBackup.name} ({rainBackup.category}, {rainBackup.neighborhood})
           {rainBackup.address && ` — ${rainBackup.address}`}
         </p>
       )}
       <p className="proposal-rationale">{proposal.rationale}</p>
-      <button type="button" className="primary-btn" onClick={() => onConfirm(proposal)}>
+      <button type="button" className="primary-btn" disabled={disabled} onClick={() => onConfirm(proposal)}>
         Confirm plan
       </button>
     </div>

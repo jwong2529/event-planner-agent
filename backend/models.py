@@ -1,5 +1,5 @@
 from typing import Literal, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class UserProfile(BaseModel):
@@ -63,10 +63,23 @@ class PlanHistoryEntry(BaseModel):
 
 
 class ChatRequest(BaseModel):
-    session_id: str
-    participant_ids: list[str] = Field(min_length=2)
-    city: str
-    message: str
+    session_id: str = Field(min_length=1, max_length=128)
+    participant_ids: list[str] = Field(default_factory=list, max_length=20)
+    city: str = Field(default="", max_length=160)
+    message: str = Field(min_length=1, max_length=2000)
+
+    @field_validator("session_id", "message", "city", mode="before")
+    @classmethod
+    def trim(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator("participant_ids")
+    @classmethod
+    def clean_participants(cls, values: list[str]) -> list[str]:
+        return list(dict.fromkeys(
+            (value.strip().lower() if "@" in value else value.strip())
+            for value in values if value.strip()
+        ))
 
 
 class ConfirmEventRequest(BaseModel):
@@ -87,10 +100,28 @@ class CancelEventRequest(BaseModel):
 
 
 class AgentStepEvent(BaseModel):
+    step_id: int = 0
     step: str
     tool_name: Optional[str] = None
     status: Literal["running", "completed", "error"]
     detail: str
+
+
+class EventChangePreview(BaseModel):
+    action_id: str
+    kind: Literal["reschedule", "cancel"]
+    event_id: str
+    title: str
+    start_iso: str
+    end_iso: str
+    new_time_window: TimeWindow | None = None
+
+
+class ChatConfirmationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    session_id: str = Field(min_length=1, max_length=128)
+    action_id: str = Field(min_length=1, max_length=64)
 
 
 class ChatResponse(BaseModel):
@@ -98,3 +129,4 @@ class ChatResponse(BaseModel):
     reply: str
     proposals: list[HangoutProposal] = Field(default_factory=list)
     steps: list[AgentStepEvent] = Field(default_factory=list)
+    event_change: EventChangePreview | None = None

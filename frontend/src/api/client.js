@@ -70,6 +70,51 @@ export function sendChatMessage(payload) {
   });
 }
 
+export async function streamChatMessage(payload, { signal, onStep }) {
+  const response = await fetch(`${API_BASE}/chat/stream`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+    signal,
+  });
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(typeof error.detail === "string" ? error.detail : "Chat could not start.");
+  }
+  if (!response.body) throw new Error("Chat progress is unavailable.");
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let pending = "";
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      pending += decoder.decode(value, { stream: true });
+      const lines = pending.split("\n");
+      pending = lines.pop();
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        const frame = JSON.parse(line);
+        if (frame.type === "step") onStep(frame.step);
+        if (frame.type === "result") return frame.response;
+        if (frame.type === "error") throw new Error(frame.message);
+      }
+    }
+    throw new Error("Chat disconnected before the turn completed.");
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}
+
+export function confirmChatAction(sessionId, actionId) {
+  return request("/chat/confirm", {
+    method: "POST",
+    body: JSON.stringify({ session_id: sessionId, action_id: actionId }),
+  });
+}
+
 export function confirmProposal(payload) {
   return request("/calendar/confirm", {
     method: "POST",

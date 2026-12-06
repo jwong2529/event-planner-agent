@@ -128,13 +128,30 @@ class GoogleCalendarProvider:
         old_end = _datetime(remote["end"]["dateTime"])
         if (start, end) == (old_start, old_end):
             return
+        self._check_move(people, start, end, old_start, old_end, remote["iCalUID"])
+        self._request(self.organizer, "PATCH", path, params={"sendUpdates": "all"}, json=_event_times(updated))
+
+    def check_reschedule_availability(self, current: ScheduledEvent, updated: ScheduledEvent) -> None:
+        people = self._participants(current.participant_ids)
+        path = self._event_path(current.calendar_event_id)
+        remote = self._request(self.organizer, "GET", path, params={"fields": "iCalUID,start,end,status"})
+        if remote.get("status") == "cancelled" or not remote.get("iCalUID"):
+            raise EventConflict("This event is no longer active in Google Calendar.")
+        self._check_move(
+            people, _datetime(updated.start_iso), _datetime(updated.end_iso),
+            _datetime(remote["start"]["dateTime"]), _datetime(remote["end"]["dateTime"]), remote["iCalUID"],
+        )
+
+    def _check_move(
+        self, people: list[google_auth.GoogleAccount], start: datetime, end: datetime,
+        old_start: datetime, old_end: datetime, event_uid: str,
+    ) -> None:
         if start < old_end and old_start < end:
             # FreeBusy merges busy blocks. Read minimal event metadata to exclude the
             # current event and its invite copies without hiding other commitments.
-            self._check_move_conflicts(people, start, end, remote["iCalUID"])
+            self._check_move_conflicts(people, start, end, event_uid)
         else:
             self._check_busy(people, start, end)
-        self._request(self.organizer, "PATCH", path, params={"sendUpdates": "all"}, json=_event_times(updated))
 
     def _check_move_conflicts(
         self, people: list[google_auth.GoogleAccount], start: datetime, end: datetime, event_uid: str,

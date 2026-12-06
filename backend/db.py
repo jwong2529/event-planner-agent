@@ -87,5 +87,24 @@ def init_db() -> None:
                 event_id TEXT PRIMARY KEY REFERENCES scheduled_events(event_id),
                 user_id TEXT NOT NULL REFERENCES google_accounts(user_id)
             );
+
+            CREATE TABLE IF NOT EXISTS agent_sessions (
+                scope_id TEXT PRIMARY KEY,
+                selection TEXT NOT NULL,
+                turn_id TEXT NOT NULL,
+                history TEXT NOT NULL,
+                updated_at INTEGER NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS agent_actions (
+                action_id TEXT PRIMARY KEY,
+                scope_id TEXT NOT NULL,
+                turn_id TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                payload TEXT NOT NULL,
+                expires_at INTEGER NOT NULL,
+                local_event_id TEXT
+            );
+            CREATE INDEX IF NOT EXISTS agent_actions_scope ON agent_actions(scope_id);
             """
         )
