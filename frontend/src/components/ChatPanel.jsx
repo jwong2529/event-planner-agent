@@ -3,7 +3,7 @@ import { formatTimeRange } from "../utils/timeFormat.js";
 import RecommendationCard from "./RecommendationCard.jsx";
 
 export default function ChatPanel({
-  messages, proposals, eventChange, loading, confirming, onSend, onConfirmAction,
+  messages, proposals, eventChange, loading, confirming, onSend, onConfirmAction, onNewConversation,
   cityMissing, calendarRequired, calendarChecking, calendarUnavailable,
 }) {
   const [draft, setDraft] = useState("");
@@ -49,7 +49,16 @@ export default function ChatPanel({
     <section className="panel chat-panel" aria-labelledby="chat-heading">
       <header className="panel-heading">
         <h2 id="chat-heading">Planning chat</h2>
-        <span className={`activity-badge ${loading ? "working" : ""}`}>{loading ? "Planning" : "Ready"}</span>
+        <div className="chat-heading-actions">
+          <button
+            type="button"
+            disabled={loading || confirming || messages.length === 0}
+            onClick={onNewConversation}
+          >
+            New chat
+          </button>
+          <span className={`activity-badge ${loading ? "working" : ""}`}>{loading ? "Planning" : "Ready"}</span>
+        </div>
       </header>
       <div className="conversation-scroll" ref={conversation} tabIndex={0} aria-label="Conversation and suggested plans"
         onScroll={(event) => {

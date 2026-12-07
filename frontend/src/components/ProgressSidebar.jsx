@@ -21,8 +21,8 @@ export default function ProgressSidebar({ steps, loading }) {
           {loading ? "Starting planning…" : "Tool calls and agent actions will appear here."}
         </p>
       ) : (
-        <ul className="step-list" tabIndex={0} aria-label="Agent activity history, newest first">
-          {[...steps].reverse().map((item) => (
+        <ul className="step-list" tabIndex={0} aria-label="Agent activity history, oldest first">
+          {steps.map((item) => (
             <li key={item.step_id} className={`step-item ${item.status}`}>
               <div className="step-title">
                 <span className="step-name">{item.step}</span>

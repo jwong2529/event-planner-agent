@@ -144,6 +144,7 @@ button.primary-btn:hover:not(:disabled) { background: #183f30; }
 .planning-column { display: grid; gap: 14px; min-width: 0; }
 .sidebar-stack { display: grid; gap: 14px; min-width: 0; }
 .panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.chat-heading-actions { display: flex; align-items: center; gap: 10px; }
 .eyebrow { color: var(--muted); font-size: .72rem; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; margin-bottom: 6px; }
 .activity-badge { display: inline-flex; align-items: center; gap: 7px; font-size: .73rem; font-weight: 650; color: var(--accent); background: var(--tint); padding: 5px 9px; border-radius: 100px; white-space: nowrap; }
 .activity-badge::before { content: ""; width: 6px; height: 6px; background: currentColor; border-radius: 50%; }
