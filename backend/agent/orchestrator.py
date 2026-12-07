@@ -90,7 +90,66 @@ class Decision(BaseModel):
     city: str = Field(default="", max_length=160)
 
 
-async def _generate_decision(contents, tools, generate, update) -> Decision:
+def _format_slot_label(start_iso: str, end_iso: str) -> str:
+    try:
+        start = datetime.fromisoformat(start_iso)
+        end = datetime.fromisoformat(end_iso)
+        return f"{start.strftime('%a %b %-d, %-I:%M %p')}–{end.strftime('%-I:%M %p')}"
+    except ValueError:
+        return "the requested time slot"
+
+
+def _tool_running_detail(name: str, args: dict, tools: TurnTools) -> str:
+    ids = tools.request.participant_ids
+    count = len(ids)
+    city = safe_chat_text(args.get("city") or tools.city or tools.request.city or "", ids)
+    if name == "find_shared_free_windows":
+        location_part = f" in {city}" if city else ""
+        return f"Checking shared calendar availability for {count} participants{location_part}..."
+    if name == "get_participant_profiles":
+        return f"Loading saved preferences for {count} participants..."
+    if name == "get_recent_plan_history":
+        return "Reviewing past hangout history and declined options..."
+    if name == "search_venues":
+        query = safe_chat_text(str(args.get("query") or "venues"), ids)
+        location_part = f" in {city}" if city else ""
+        return f"Searching Google Places for “{query}”{location_part}..."
+    if name == "get_hourly_forecast":
+        slot_label = _format_slot_label(str(args.get("start_iso") or ""), str(args.get("end_iso") or ""))
+        return f"Fetching hourly weather forecast for {slot_label}..."
+    if name == "find_scheduled_events":
+        query = safe_chat_text(str(args.get("query") or ""), ids)
+        if query:
+            return f"Looking up scheduled events matching “{query}”..."
+        return "Looking up upcoming scheduled events..."
+    return "Working..."
+
+
+def _tool_completed_detail(name: str, output: dict) -> str:
+    if "error" in output:
+        return output["error"]
+    if name == "find_shared_free_windows" and "windows" in output:
+        source = "Google Calendar" if output.get("source") == "google" else "events saved in this app"
+        return f"Found {len(output['windows'])} shared windows using {source}."
+    if name == "get_participant_profiles" and "preferences" in output:
+        return f"Loaded preferences for {len(output['preferences'])} participants."
+    if name == "get_recent_plan_history" and "history" in output:
+        count = len(output["history"])
+        return f"Reviewed {count} past plan entries." if count else "No prior plan history found for this group."
+    if name == "search_venues" and "venues" in output:
+        venues = output["venues"]
+        names = ", ".join(venue["name"] for venue in venues[:3] if venue.get("name"))
+        suffix = f" ({names})" if names else ""
+        return f"Found {len(venues)} verified venues{suffix}."
+    if name == "get_hourly_forecast" and "summary" in output:
+        backup_note = " — indoor backup needed" if output.get("indoor_backup_needed") else ""
+        return f"Forecast: {output['summary']}{backup_note}."
+    if name == "find_scheduled_events" and "events" in output:
+        return f"Found {len(output['events'])} matching scheduled events."
+    return "Finished."
+
+
+async def _generate_decision(contents, tools, generate, update, agent_step: int) -> Decision:
     model = config.GEMINI_PLANNER_MODEL
     call_config = types.GenerateContentConfig(
         system_instruction=INSTRUCTIONS, tools=GEMINI_TOOLS,
@@ -102,7 +161,15 @@ async def _generate_decision(contents, tools, generate, update) -> Decision:
         call_config.temperature = 0.2
     call_count = 0
     requested_missing_inputs = False
-    for _ in range(MAX_ROUNDS):
+    for round_index in range(MAX_ROUNDS):
+        if round_index > 0:
+            if tools.venues or tools.forecasts:
+                phase_detail = "Evaluating venue, weather, and preference trade-offs..."
+            elif PLANNING_INPUTS.issubset(tools.completed):
+                phase_detail = "Selecting matching venues and checking weather for open windows..."
+            else:
+                phase_detail = "Reviewing tool results and planning next step..."
+            update("Plan the request", "running", phase_detail, step_id=agent_step)
         result = await generate(model=model, contents=list(contents), config=call_config)
         content = result.candidates[0].content if result.candidates else None
         if not content or not content.parts:
@@ -139,7 +206,7 @@ async def _generate_decision(contents, tools, generate, update) -> Decision:
             name = call.name or ""
             known_name = name if name in TOOL_REGISTRY else None
             label = TOOL_LABELS.get(name, "Check tool request")
-            step_id = update(label, "running", "Working…", tool_name=known_name)
+            step_id = update(label, "running", _tool_running_detail(name, call.args or {}, tools), tool_name=known_name)
             try:
                 output = await asyncio.wait_for(tools.invoke(name, call.args or {}), timeout=TOOL_TIMEOUT)
             except ToolError as exc:
@@ -148,11 +215,8 @@ async def _generate_decision(contents, tools, generate, update) -> Decision:
                 output = {"error": "The tool could not finish. Try another option or report the missing information."}
 
             status = "error" if "error" in output else "completed"
-            detail = output.get("error", "Finished.")
-            if name == "find_shared_free_windows" and "windows" in output:
-                source = "Google Calendar" if output["source"] == "google" else "events saved in this app"
-                detail = f"Found {len(output['windows'])} shared windows using {source}."
-            update(label, status, detail, step_id=step_id, tool_name=known_name)
+            detail = _tool_completed_detail(name, output)
+            update(label, status, detail, step_id=step_id, tool_name=known_name, tool_result=output)
             parts.append(types.Part(function_response=types.FunctionResponse(
                 name=name, id=call.id, response=output,
             )))
@@ -224,9 +288,12 @@ async def run_agent_turn(
     now = now if now is not None else datetime.now(timezone.utc)
     tools = TurnTools(request, provider, now, list_events)
 
-    def update(step, status, detail, *, step_id=None, tool_name=None):
+    def update(step, status, detail, *, step_id=None, tool_name=None, tool_result=None):
         step_id = len(response.steps) + 1 if step_id is None else step_id
-        event = AgentStepEvent(step_id=step_id, step=step, tool_name=tool_name, status=status, detail=detail)
+        event = AgentStepEvent(
+            step_id=step_id, step=step, tool_name=tool_name, status=status,
+            detail=detail, tool_result=tool_result,
+        )
         if step_id > len(response.steps):
             response.steps.append(event)
         else:
@@ -251,10 +318,10 @@ async def run_agent_turn(
             contents.append(types.Content(role="user", parts=[types.Part(text=context)]))
 
             if generate is not None:
-                decision = await _generate_decision(contents, tools, generate, update)
+                decision = await _generate_decision(contents, tools, generate, update, agent_step)
             elif config.GEMINI_API_KEY:
                 async with genai.Client(api_key=config.GEMINI_API_KEY).aio as client:
-                    decision = await _generate_decision(contents, tools, client.models.generate_content, update)
+                    decision = await _generate_decision(contents, tools, client.models.generate_content, update, agent_step)
             else:
                 raise ToolError("Gemini isn’t configured. Set GEMINI_API_KEY on the backend.")
 

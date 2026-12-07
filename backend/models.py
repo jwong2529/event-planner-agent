@@ -105,6 +105,7 @@ class AgentStepEvent(BaseModel):
     tool_name: Optional[str] = None
     status: Literal["running", "completed", "error"]
     detail: str
+    tool_result: dict[str, object] | None = None
 
 
 class EventChangePreview(BaseModel):

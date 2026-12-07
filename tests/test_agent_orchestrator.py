@@ -165,6 +165,10 @@ def test_manual_loop_preserves_model_content_and_handles_unknown_mutation(fictio
     results = [part.function_response for part in history[-1].parts]
     assert [result.id for result in results] == ["test-call-0", "test-call-1"]
     assert "error" in results[0].response
+    assert response.steps[0].tool_result is None
+    assert [step.tool_result for step in response.steps[1:]] == [result.response for result in results]
+    assert response.steps[1].status == "error"
+    assert response.steps[2].status == "completed"
     assert PRIVATE not in response.model_dump_json()
     assert response.event_change is None
 
