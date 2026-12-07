@@ -23,8 +23,8 @@ export default function AvailabilityPanel({ participants }) {
 
   const current = result?.selection === selection ? result : null;
   return (
-    <section className="panel availability-panel" aria-labelledby="availability-heading">
-      <h2 id="availability-heading">Shared availability</h2>
+    <details className="panel availability-panel">
+      <summary>Shared availability</summary>
       <form onSubmit={checkAvailability}>
         <div>
           <label htmlFor="event-timezone">Event time zone</label>
@@ -36,7 +36,7 @@ export default function AvailabilityPanel({ participants }) {
       </form>
       {current?.error && <p role="alert">{current.error}</p>}
       {current?.data && <AvailableWindows data={current.data} timezone={timezone.trim()} />}
-    </section>
+    </details>
   );
 }
 

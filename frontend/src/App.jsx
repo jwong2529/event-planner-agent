@@ -292,6 +292,7 @@ export default function App() {
       )}
       <main>
         <div className="main-grid">
+          <div className="planning-column">
           <ChatPanel
             messages={messages}
             proposals={currentResult?.proposals || []}
@@ -302,9 +303,11 @@ export default function App() {
             onConfirmAction={reviewCalendarAction}
             cityMissing={!city.trim()}
           />
+          <ScheduledEventsPanel events={calendarSession ? scheduledEvents : []} onUpdate={saveScheduledEvent} />
+          </div>
           <div className="sidebar-stack">
-            <AvailabilityPanel participants={participants} />
             <ProgressSidebar steps={steps} loading={loading} />
+            <AvailabilityPanel participants={participants} />
             <PreferencesPanel
               profiles={profiles}
               participants={participants}
@@ -315,7 +318,6 @@ export default function App() {
             />
           </div>
         </div>
-        <ScheduledEventsPanel events={calendarSession ? scheduledEvents : []} onUpdate={saveScheduledEvent} />
       </main>
     </div>
   );

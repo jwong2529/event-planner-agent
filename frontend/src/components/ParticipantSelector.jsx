@@ -20,6 +20,7 @@ export default function ParticipantSelector({ participants, onChange, city, onCi
 
   return (
     <div className="panel participant-bar">
+      <div className="setup-heading"><h2>Plan with your people</h2><span className="field-help">Choose a city and add your group</span></div>
       <CityInput value={city} onChange={onCityChange} disabled={disabled} />
 
       <form className="field-group" onSubmit={handleAdd}>
