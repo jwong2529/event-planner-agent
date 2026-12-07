@@ -26,7 +26,7 @@ export default function RecommendationCard({ proposal, onConfirm, disabled = fal
       )}
       <p className="proposal-rationale">{proposal.rationale}</p>
       <button type="button" className="primary-btn" disabled={disabled} onClick={() => onConfirm(proposal)}>
-        Confirm plan
+        Review plan
       </button>
     </div>
   );

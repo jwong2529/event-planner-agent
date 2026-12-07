@@ -17,6 +17,14 @@ export default function ProgressSidebar({ steps, loading }) {
                 <span className="step-status">{statusLabels[item.status]}</span>
               </div>
               <p className="step-detail">{item.detail}</p>
+              {item.tool_result != null && (
+                <details className="tool-result">
+                  <summary>View tool result</summary>
+                  <pre tabIndex={0} aria-label={`Tool result for ${item.step}`}>
+                    {JSON.stringify(item.tool_result, null, 2)}
+                  </pre>
+                </details>
+              )}
             </li>
           ))}
         </ul>

@@ -62,11 +62,12 @@ async def _geocode_city(client: httpx.AsyncClient, city: str) -> Optional[dict]:
     return results[0] if results else None
 
 
-async def resolve_city(city: str, client: Optional[httpx.AsyncClient] = None) -> dict:
-    """Resolve a city and its time zone for both forecast and calendar planning."""
+async def search_cities(city: str, client: Optional[httpx.AsyncClient] = None) -> list[dict]:
     parts = [part.strip() for part in city.split(",") if part.strip()]
-    if not parts:
-        raise ValueError("Enter a city for the plan.")
+    if not parts or len(parts[0]) < 2:
+        return []
+    if parts[0].casefold() == "nyc":
+        parts = ["New York", "New York", "United States", *parts[1:]]
 
     async def search(active_client):
         response = await active_client.get(
@@ -82,16 +83,25 @@ async def resolve_city(city: str, client: Optional[httpx.AsyncClient] = None) ->
         else:
             results = await search(client)
     except httpx.HTTPError:
-        raise ValueError("City lookup is temporarily unavailable.") from None
+        raise ValueError("City lookup is temporarily unavailable. Try again.") from None
 
     def regions(result):
         return {str(result.get(key, "")).casefold() for key in ("admin1", "admin2", "country", "country_code")}
 
-    matches = [result for result in results if result.get("timezone")
-               and result.get("feature_code", "PPL").startswith("PPL")
-               and all(part.casefold() in regions(result) for part in parts[1:])]
+    return [result for result in results if result.get("name") and result.get("timezone")
+            and result.get("feature_code", "PPL").startswith("PPL")
+            and all(part.casefold() in regions(result) for part in parts[1:])]
+
+
+async def resolve_city(city: str, client: Optional[httpx.AsyncClient] = None) -> dict:
+    if not city.strip():
+        raise ValueError("Enter a city for the plan.")
+    matches = await search_cities(city, client)
     if not matches:
         raise ValueError("City not found. Try the city followed by its full state or country name.")
+    name = city.split(",")[0].strip().casefold()
+    exact = [item for item in matches if item["name"].casefold() == name]
+    matches = exact or matches
     first = matches[0]
     same_name_elsewhere = any(
         item.get("name") == first.get("name")

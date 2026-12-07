@@ -25,6 +25,10 @@ export function checkHealth() {
   return request("/health");
 }
 
+export function fetchCitySuggestions(query, signal) {
+  return request(`/locations/cities?${new URLSearchParams({ q: query })}`, { signal });
+}
+
 export function fetchUsers() {
   return request("/users");
 }

@@ -2,7 +2,7 @@ import { useState } from "react";
 import RecommendationCard from "./RecommendationCard.jsx";
 
 export default function ChatPanel({
-  messages, proposals, eventChange, loading, confirming, onSend, onConfirmAction,
+  messages, proposals, eventChange, loading, confirming, onSend, onConfirmAction, cityMissing,
 }) {
   const [draft, setDraft] = useState("");
 
@@ -12,6 +12,10 @@ export default function ChatPanel({
     if (!text || loading || confirming) {
       return;
     }
+    if (cityMissing) {
+      document.getElementById("city-input")?.focus();
+      return;
+    }
     onSend(text);
     setDraft("");
   }
@@ -19,11 +23,12 @@ export default function ChatPanel({
   return (
     <section className="panel chat-panel" aria-labelledby="chat-heading">
       <h2 id="chat-heading">Planning chat</h2>
+      <p className="field-help">Completed conversations are restored when you reload this tab. Interrupted or expired chats start fresh.</p>
       <div className="messages" role="log" aria-labelledby="chat-heading">
         {messages.length === 0 && (
           <div className="chat-empty">
             <span className="calendar-icon" aria-hidden="true" />
-            <p>Add at least two participants to plan a hangout, or ask to change a scheduled event.</p>
+            <p>Enter a city above and add at least two participants to plan a hangout, or ask to change a scheduled event.</p>
           </div>
         )}
         {messages.map((msg, idx) => (
@@ -63,11 +68,12 @@ export default function ChatPanel({
             disabled={loading || confirming}
             onClick={() => onConfirmAction(eventChange.action_id)}
           >
-            {eventChange.kind === "cancel" ? "Confirm cancellation" : "Confirm new time"}
+            {eventChange.kind === "cancel" ? "Review cancellation" : "Review new time"}
           </button>
         </article>
       )}
 
+      {cityMissing && <p className="field-help" role="status">Enter a city in the required field above before sending a message.</p>}
       <form className="chat-form" onSubmit={handleSubmit}>
         <input
           type="text"

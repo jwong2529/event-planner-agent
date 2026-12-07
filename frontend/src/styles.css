@@ -76,6 +76,18 @@ h3 { font-size: 1rem; }
 }
 
 .field-group { min-width: 0; }
+.city-autocomplete { position: relative; }
+.city-suggestions { position: absolute; z-index: 10; top: 100%; left: 0; right: 0; max-height: 280px; overflow-y: auto; margin: 4px 0 0; padding: 4px; list-style: none; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); box-shadow: 0 8px 24px #172d251a; }
+.city-suggestions li { padding: 10px; border-radius: 6px; cursor: pointer; font-size: .875rem; line-height: 1.45; overflow-wrap: anywhere; }
+.city-suggestions li:hover, .city-suggestions li[aria-selected="true"] { background: var(--tint); color: var(--accent); }
+.city-search-status { margin-top: 8px; }
+.field-required { color: var(--accent); font-size: .75rem; margin-left: 6px; }
+.field-help { color: var(--muted); font-size: .85rem; line-height: 1.5; }
+.field-group .field-help { margin-top: 8px; }
+.confirmation-dialog { width: min(520px, calc(100% - 32px)); max-height: calc(100dvh - 48px); overflow: auto; padding: 24px; border: 1px solid var(--border); border-radius: 18px; color: #172d25; background: var(--surface); }
+.confirmation-dialog::backdrop { background: #172d2570; }
+.confirmation-details { display: grid; gap: 12px; margin: 20px 0; line-height: 1.5; overflow-wrap: anywhere; }
+.confirmation-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
 label { display: block; margin-bottom: 6px; font-size: .875rem; font-weight: 600; }
 .inline-row, .chat-form { display: flex; gap: 8px; }
 .chip-list { display: flex; flex-wrap: wrap; gap: 8px; grid-column: 1 / -1; }
@@ -156,6 +168,10 @@ button.primary-btn:hover:not(:disabled) { background: #183f30; }
 .step-status { color: var(--muted); font-size: .8rem; }
 .step-item.running .step-status { color: var(--accent); }
 .step-item.error .step-status { color: #783d2c; }
+.tool-result { margin-top: 8px; min-width: 0; }
+.tool-result summary { color: var(--accent); font-size: .875rem; font-weight: 600; cursor: pointer; }
+.tool-result pre { max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0 0; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--tint); font-size: .8rem; line-height: 1.5; }
+.tool-result summary:focus-visible, .tool-result pre:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .preferences-panel summary { font-weight: 700; cursor: pointer; }
 .preferences-panel form { display: grid; gap: 10px; border-top: 1px solid var(--border); margin-top: 14px; padding-top: 14px; }
 .preferences-panel form button { justify-self: start; }
