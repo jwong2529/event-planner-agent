@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { formatTimeRange } from "../utils/timeFormat.js";
 import RecommendationCard from "./RecommendationCard.jsx";
 
 export default function ChatPanel({
@@ -95,10 +96,10 @@ export default function ChatPanel({
         <article className="proposal-card">
           <h3>{eventChange.kind === "cancel" ? "Cancel event" : "Reschedule event"}</h3>
           <p>{eventChange.title}</p>
-          <p>Current time {eventChange.start_iso} to {eventChange.end_iso}</p>
+          <p>Current time: {formatTimeRange(eventChange.start_iso, eventChange.end_iso)}</p>
           {eventChange.new_time_window && (
             <p>
-              New time {eventChange.new_time_window.start_iso} to {eventChange.new_time_window.end_iso}
+              New time: {formatTimeRange(eventChange.new_time_window.start_iso, eventChange.new_time_window.end_iso)}
             </p>
           )}
           <button

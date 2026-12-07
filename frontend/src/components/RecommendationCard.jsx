@@ -1,3 +1,5 @@
+import { formatTimeRange } from "../utils/timeFormat.js";
+
 export default function RecommendationCard({ proposal, onConfirm, disabled = false }) {
   const { venue, rain_backup: rainBackup } = proposal;
   const settingLabel = venue.is_outdoor ? "Outdoor" : "Indoor";
@@ -9,7 +11,7 @@ export default function RecommendationCard({ proposal, onConfirm, disabled = fal
         <span className="badge">{venue.neighborhood}</span>
       </div>
       <p className="proposal-meta">
-        {proposal.time_window.start_iso} to {proposal.time_window.end_iso}
+        {formatTimeRange(proposal.time_window.start_iso, proposal.time_window.end_iso)}
       </p>
       <p className="proposal-venue">
         <strong>{venue.name}</strong> ({venue.category}, {settingLabel})

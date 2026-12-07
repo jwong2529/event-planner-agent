@@ -17,14 +17,9 @@ import ProgressSidebar from "./components/ProgressSidebar.jsx";
 import ScheduledEventsPanel from "./components/ScheduledEventsPanel.jsx";
 import ConfirmationDialog from "./components/ConfirmationDialog.jsx";
 import { readChatState, saveChatState } from "./state/chatSession.js";
+import { formatTimeRange } from "./utils/timeFormat.js";
 
 const SCHEDULED_EVENTS_KEY = "planner.scheduledEvents";
-
-function formatReviewTime(value) {
-  return new Intl.DateTimeFormat(undefined, {
-    dateStyle: "medium", timeStyle: "short",
-  }).format(new Date(value));
-}
 
 function readScheduledEvents() {
   try {
@@ -285,8 +280,8 @@ export default function App() {
           onCancel={() => setReviewAction(null)} onConfirm={handleConfirmAction}>
           <h3>{reviewAction.title}</h3>
           {reviewAction.venue && <p>{reviewAction.venue}</p>}
-          {reviewAction.kind === "reschedule" && <p>Current time: {formatReviewTime(reviewAction.previous.start_iso)} to {formatReviewTime(reviewAction.previous.end_iso)}</p>}
-          <p>{reviewAction.kind === "reschedule" ? "New time: " : "Time: "}{formatReviewTime(reviewAction.slot.start_iso)} to {formatReviewTime(reviewAction.slot.end_iso)}</p>
+          {reviewAction.kind === "reschedule" && <p>Current time: {formatTimeRange(reviewAction.previous.start_iso, reviewAction.previous.end_iso)}</p>}
+          <p>{reviewAction.kind === "reschedule" ? "New time: " : "Time: "}{formatTimeRange(reviewAction.slot.start_iso, reviewAction.slot.end_iso)}</p>
           <p>Times shown in {Intl.DateTimeFormat().resolvedOptions().timeZone}.</p>
           <p>Participants: {participants.join(", ")}</p>
           <p>{calendarSession?.account ? "Confirming will update Google Calendar and notify the participants." : "Confirming will update the events saved in this app."}</p>
