@@ -161,7 +161,9 @@ class TurnTools:
                     find_windows, ids, days_ahead=7, min_duration_minutes=90,
                     event_timezone=location["timezone"],
                 )
-            except (ValueError, event_service.CalendarProviderError):
+            except ValueError as exc:
+                raise ToolError(str(exc) or "Shared availability could not be verified. Check the calendar connections.") from None
+            except event_service.CalendarProviderError:
                 raise ToolError("Shared availability could not be verified. Check the calendar connections.") from None
         return {
             "city": self.city, "event_timezone": location["timezone"],
