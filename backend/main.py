@@ -3,7 +3,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from backend.config import FRONTEND_URL
 from backend.db import init_db
-from backend.routers import auth, calendar, chat, users
+from backend.routers import auth, calendar, chat, locations, users
 
 
 @asynccontextmanager
@@ -26,6 +26,7 @@ app.include_router(auth.router)
 app.include_router(calendar.router)
 app.include_router(chat.router)
 app.include_router(users.router)
+app.include_router(locations.router)
 
 
 @app.get("/api/health")

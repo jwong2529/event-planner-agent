@@ -1,6 +1,7 @@
 import { useState } from "react";
+import CityInput from "./CityInput.jsx";
 
-export default function ParticipantSelector({ participants, onChange, city, onCityChange }) {
+export default function ParticipantSelector({ participants, onChange, city, onCityChange, disabled }) {
   const [input, setInput] = useState("");
 
   function handleAdd(e) {
@@ -19,16 +20,8 @@ export default function ParticipantSelector({ participants, onChange, city, onCi
 
   return (
     <div className="panel participant-bar">
-      <div className="field-group">
-        <label htmlFor="city-input">City</label>
-        <input
-          id="city-input"
-          type="text"
-          value={city}
-          onChange={(e) => onCityChange(e.target.value)}
-          placeholder="New York"
-        />
-      </div>
+      <div className="setup-heading"><h2>Plan with your people</h2><span className="field-help">Choose a city and add your group</span></div>
+      <CityInput value={city} onChange={onCityChange} disabled={disabled} />
 
       <form className="field-group" onSubmit={handleAdd}>
         <label htmlFor="participant-input">Add Participant</label>
@@ -39,8 +32,9 @@ export default function ParticipantSelector({ participants, onChange, city, onCi
             value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder="user@example.com"
+            disabled={disabled}
           />
-          <button type="submit">Add</button>
+          <button type="submit" disabled={disabled}>Add</button>
         </div>
       </form>
 
@@ -48,7 +42,7 @@ export default function ParticipantSelector({ participants, onChange, city, onCi
         {participants.map((p) => (
           <span key={p} className="chip">
             {p}
-            <button type="button" onClick={() => handleRemove(p)} aria-label={`Remove ${p}`}>
+            <button type="button" disabled={disabled} onClick={() => handleRemove(p)} aria-label={`Remove ${p}`}>
               x
             </button>
           </span>

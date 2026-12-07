@@ -146,6 +146,12 @@ def test_google_stream_and_explicit_confirmation_use_existing_provider(google, l
     assert frames[0]["step"]["status"] == "running"
     assert any(frame.get("step", {}).get("tool_name") == "find_shared_free_windows" for frame in frames)
     assert frames[-1]["type"] == "result"
+    tool_steps = [frame["step"] for frame in frames if frame.get("step", {}).get("tool_result") is not None]
+    assert tool_steps
+    assert tool_steps == [step for step in frames[-1]["response"]["steps"] if step["tool_result"] is not None]
+    availability = next(step for step in tool_steps if step["tool_name"] == "find_shared_free_windows")
+    assert availability["tool_result"]["windows"]
+    assert PRIVATE not in stream.text
     proposals = frames[-1]["response"]["proposals"]
     assert len(proposals) == 2
     assert {call[2] for call in upstream.calls if call[1].endswith("/freeBusy")} == {ALICE, BOB}

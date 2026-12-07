@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import ConfirmationDialog from "./ConfirmationDialog.jsx";
 import { cancelEvent, rescheduleEvent } from "../api/client.js";
 
 const eventTimeFormat = new Intl.DateTimeFormat(undefined, {
@@ -25,6 +26,8 @@ function editedTime(value, original) {
 function ScheduledEventCard({ event, onUpdate }) {
   const [action, setAction] = useState(null);
   const [pending, setPending] = useState(false);
+  const [review, setReview] = useState(null);
+  const submitting = useRef(false);
   const [error, setError] = useState("");
   const cancelled = event.status === "cancelled";
 
@@ -33,37 +36,57 @@ function ScheduledEventCard({ event, onUpdate }) {
     setAction(nextAction);
   }
 
-  async function submit(eventSubmit) {
+  function submit(eventSubmit) {
     eventSubmit.preventDefault();
     if (pending) return;
     const fields = new FormData(eventSubmit.currentTarget);
     setError("");
-    setPending(true);
     try {
-      let updated;
       if (action === "reschedule") {
         const start = editedTime(fields.get("start"), event.start_iso);
         const end = editedTime(fields.get("end"), event.end_iso);
         if (end <= start) throw new Error("End time must be after start time.");
-        updated = await rescheduleEvent({
-          event_id: event.event_id,
-          new_start_iso: start.toISOString(),
-          new_end_iso: end.toISOString(),
-        });
+        setReview({ event_id: event.event_id, new_start_iso: start.toISOString(), new_end_iso: end.toISOString() });
       } else {
-        updated = await cancelEvent({ event_id: event.event_id });
+        setReview({ event_id: event.event_id });
       }
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function confirmChange() {
+    if (!review || submitting.current) return;
+    submitting.current = true;
+    setPending(true);
+    setError("");
+    try {
+      const updated = action === "reschedule" ? await rescheduleEvent(review) : await cancelEvent(review);
       onUpdate(updated);
+      setReview(null);
       setAction(null);
     } catch (err) {
       setError(err.message);
     } finally {
+      submitting.current = false;
       setPending(false);
     }
   }
 
   return (
     <article className="proposal-card">
+      {review && (
+        <ConfirmationDialog title={action === "reschedule" ? "Confirm the new time?" : "Cancel this event?"}
+          confirmLabel={action === "reschedule" ? "Confirm reschedule" : "Confirm cancellation"}
+          pending={pending} error={error} onCancel={() => setReview(null)} onConfirm={confirmChange}>
+          <h3>{event.title}</h3>
+          <p>{event.venue_name}</p>
+          <p>Current time: {eventTimeFormat.formatRange(new Date(event.start_iso), new Date(event.end_iso))}</p>
+          {review.new_start_iso && <p>New time: {eventTimeFormat.formatRange(new Date(review.new_start_iso), new Date(review.new_end_iso))}</p>}
+          <p>Times shown in {Intl.DateTimeFormat().resolvedOptions().timeZone}.</p>
+          <p>{action === "reschedule" ? "Confirming will change this event’s scheduled time." : "Confirming will cancel this scheduled event."}</p>
+        </ConfirmationDialog>
+      )}
       <h3>{event.title}</h3>
       <p>{event.venue_name}</p>
       <p>{eventTimeFormat.formatRange(new Date(event.start_iso), new Date(event.end_iso))}</p>
@@ -94,7 +117,7 @@ function ScheduledEventCard({ event, onUpdate }) {
             )}
             {" "}
             <button type="submit">
-              {action === "reschedule" ? "Save new times" : "Yes, cancel event"}
+              {action === "reschedule" ? "Review new times" : "Review cancellation"}
             </button>
             {" "}
             <button type="button" onClick={() => selectAction(null)}>Back</button>

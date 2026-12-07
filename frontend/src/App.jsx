@@ -15,20 +15,15 @@ import ParticipantSelector from "./components/ParticipantSelector.jsx";
 import PreferencesPanel from "./components/PreferencesPanel.jsx";
 import ProgressSidebar from "./components/ProgressSidebar.jsx";
 import ScheduledEventsPanel from "./components/ScheduledEventsPanel.jsx";
+import ConfirmationDialog from "./components/ConfirmationDialog.jsx";
+import { readChatState, saveChatState } from "./state/chatSession.js";
 
 const SCHEDULED_EVENTS_KEY = "planner.scheduledEvents";
-const CHAT_SESSION_KEY = "planner.chatSession";
 
-function readChatSession() {
-  const id = crypto.randomUUID();
-  try {
-    const saved = sessionStorage.getItem(CHAT_SESSION_KEY);
-    if (saved) return saved;
-    sessionStorage.setItem(CHAT_SESSION_KEY, id);
-  } catch {
-    // Chat can still run in this tab when storage is unavailable.
-  }
-  return id;
+function formatReviewTime(value) {
+  return new Intl.DateTimeFormat(undefined, {
+    dateStyle: "medium", timeStyle: "short",
+  }).format(new Date(value));
 }
 
 function readScheduledEvents() {
@@ -41,15 +36,23 @@ function readScheduledEvents() {
 }
 
 export default function App() {
-  const [sessionId] = useState(readChatSession);
-  const [city, setCity] = useState("");
-  const [participants, setParticipants] = useState([]);
+  const [initialChat] = useState(() => {
+    try { return readChatState(window.sessionStorage); } catch { return readChatState(null); }
+  });
+  const [sessionId] = useState(initialChat.sessionId);
+  const [city, setCity] = useState(initialChat.city);
+  const [participants, setParticipants] = useState(initialChat.participants);
   const [profiles, setProfiles] = useState([]);
-  const [messages, setMessages] = useState([]);
-  const [chatResult, setChatResult] = useState(null);
-  const [progress, setProgress] = useState(null);
+  const [messages, setMessages] = useState(initialChat.messages);
+  const [chatResult, setChatResult] = useState(initialChat.chatResult);
+  const [progress, setProgress] = useState(() => initialChat.chatResult
+    ? { selection: initialChat.chatResult.selection, steps: initialChat.chatResult.data.steps || [] }
+    : null);
   const [loading, setLoading] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [reviewAction, setReviewAction] = useState(null);
+  const [confirmationError, setConfirmationError] = useState("");
+  const confirmationLock = useRef(false);
   const activeTurn = useRef(null);
   const [scheduledEvents, setScheduledEvents] = useState(readScheduledEvents);
   const [calendarSession, setCalendarSession] = useState(null);
@@ -63,6 +66,12 @@ export default function App() {
   const steps = progress?.selection === selection ? progress.steps : [];
 
   useEffect(() => () => activeTurn.current?.abort(), []);
+
+  useEffect(() => {
+    try {
+      saveChatState(window.sessionStorage, { sessionId, city, participants, messages, chatResult, pending: loading || confirming });
+    } catch {}
+  }, [sessionId, city, participants, messages, chatResult, loading, confirming]);
 
   useEffect(() => {
     fetchUsers()
@@ -140,7 +149,11 @@ export default function App() {
   }
 
   async function handleSend(text) {
-    if (activeTurn.current || confirming) return;
+    if (activeTurn.current || confirming || reviewAction) return;
+    if (!city.trim()) {
+      document.getElementById("city-input")?.focus();
+      return;
+    }
 
     const controller = new AbortController();
     activeTurn.current = controller;
@@ -198,15 +211,29 @@ export default function App() {
     setLoading(false);
     setChatResult(null);
     setProgress(null);
+    setReviewAction(null);
     setValue(value);
   }
 
-  async function handleConfirmAction(actionId) {
+  function reviewCalendarAction(actionId) {
     if (!currentResult || confirming || loading) return;
+    const proposal = currentResult.proposals?.find((item) => item.proposal_id === actionId);
+    const change = currentResult.event_change;
+    if (!proposal && change?.action_id !== actionId) return;
+    setConfirmationError("");
+    setReviewAction(proposal ? { actionId, kind: "create", title: proposal.title, venue: proposal.venue.name, slot: proposal.time_window }
+      : { actionId, kind: change.kind, title: change.title, slot: change.new_time_window || change, previous: change });
+  }
+
+  async function handleConfirmAction() {
+    if (!currentResult || !reviewAction || confirmationLock.current || loading) return;
+    confirmationLock.current = true;
     setConfirming(true);
+    setConfirmationError("");
     try {
-      const result = await confirmChatAction(sessionId, actionId);
+      const result = await confirmChatAction(sessionId, reviewAction.actionId);
       saveScheduledEvent(result);
+      setReviewAction(null);
       setChatResult(null);
       setMessages((prev) => [
         ...prev,
@@ -216,11 +243,9 @@ export default function App() {
         },
       ]);
     } catch (err) {
-      setMessages((prev) => [
-        ...prev,
-        { role: "assistant", content: err.message },
-      ]);
+      setConfirmationError(err.message);
     } finally {
+      confirmationLock.current = false;
       setConfirming(false);
     }
   }
@@ -245,12 +270,29 @@ export default function App() {
       </header>
       <ParticipantSelector
         participants={participants}
+        disabled={confirming || Boolean(reviewAction)}
         onChange={(value) => changeSelection(setParticipants, value)}
         city={city}
         onCityChange={(value) => changeSelection(setCity, value)}
       />
+      {reviewAction && (
+        <ConfirmationDialog
+          title={reviewAction.kind === "create" ? "Confirm this plan?" : reviewAction.kind === "cancel" ? "Cancel this event?" : "Confirm the new time?"}
+          confirmLabel={reviewAction.kind === "create" ? "Confirm and create event" : reviewAction.kind === "cancel" ? "Confirm cancellation" : "Confirm reschedule"}
+          pending={confirming} error={confirmationError}
+          onCancel={() => setReviewAction(null)} onConfirm={handleConfirmAction}>
+          <h3>{reviewAction.title}</h3>
+          {reviewAction.venue && <p>{reviewAction.venue}</p>}
+          {reviewAction.kind === "reschedule" && <p>Current time: {formatReviewTime(reviewAction.previous.start_iso)} to {formatReviewTime(reviewAction.previous.end_iso)}</p>}
+          <p>{reviewAction.kind === "reschedule" ? "New time: " : "Time: "}{formatReviewTime(reviewAction.slot.start_iso)} to {formatReviewTime(reviewAction.slot.end_iso)}</p>
+          <p>Times shown in {Intl.DateTimeFormat().resolvedOptions().timeZone}.</p>
+          <p>Participants: {participants.join(", ")}</p>
+          <p>{calendarSession?.account ? "Confirming will update Google Calendar and notify the participants." : "Confirming will update the events saved in this app."}</p>
+        </ConfirmationDialog>
+      )}
       <main>
         <div className="main-grid">
+          <div className="planning-column">
           <ChatPanel
             messages={messages}
             proposals={currentResult?.proposals || []}
@@ -258,11 +300,14 @@ export default function App() {
             loading={loading}
             confirming={confirming}
             onSend={handleSend}
-            onConfirmAction={handleConfirmAction}
+            onConfirmAction={reviewCalendarAction}
+            cityMissing={!city.trim()}
           />
+          <ScheduledEventsPanel events={calendarSession ? scheduledEvents : []} onUpdate={saveScheduledEvent} />
+          </div>
           <div className="sidebar-stack">
-            <AvailabilityPanel participants={participants} />
             <ProgressSidebar steps={steps} loading={loading} />
+            <AvailabilityPanel participants={participants} />
             <PreferencesPanel
               profiles={profiles}
               participants={participants}
@@ -273,7 +318,6 @@ export default function App() {
             />
           </div>
         </div>
-        <ScheduledEventsPanel events={calendarSession ? scheduledEvents : []} onUpdate={saveScheduledEvent} />
       </main>
     </div>
   );
