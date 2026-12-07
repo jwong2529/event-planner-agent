@@ -153,6 +153,9 @@ button.primary-btn:hover:not(:disabled) { background: #183f30; }
 .step-list, .preferences-panel ul { padding: 0; list-style: none; margin: 12px 0 0; }
 .step-item, .preferences-panel li { border-top: 1px solid var(--border); padding: 10px 0; overflow-wrap: anywhere; }
 .step-title { display: flex; flex-wrap: wrap; gap: 8px; }
+.step-status { color: var(--muted); font-size: .8rem; }
+.step-item.running .step-status { color: var(--accent); }
+.step-item.error .step-status { color: #783d2c; }
 .preferences-panel summary { font-weight: 700; cursor: pointer; }
 .preferences-panel form { display: grid; gap: 10px; border-top: 1px solid var(--border); margin-top: 14px; padding-top: 14px; }
 .preferences-panel form button { justify-self: start; }

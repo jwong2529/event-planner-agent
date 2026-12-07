@@ -3,6 +3,11 @@ import httpx
 from backend.config import GOOGLE_PLACES_API_KEY
 from backend.models import VenueOption
 
+
+class PlacesUnavailable(RuntimeError):
+    """Google Places could not complete a search."""
+
+
 PLACES_TEXT_SEARCH_URL = "https://places.googleapis.com/v1/places:searchText"
 PLACES_FIELD_MASK = ",".join(
     [
@@ -81,18 +86,46 @@ def _map_place_to_venue(place: dict, fallback_city: str) -> VenueOption:
     )
 
 
+def _matches_city(place: dict, locality: str, region: str, country_code: str) -> bool:
+    components = place.get("addressComponents") or []
+
+    def matches(types: set[str], value: str, *, city: bool = False):
+        for component in components:
+            if types.intersection(component.get("types") or []):
+                for field in ("longText", "shortText"):
+                    name = (component.get(field) or "").casefold()
+                    if (name.removesuffix(" city") if city else name) == value:
+                        return True
+        return False
+
+    return (
+        matches({"locality", "postal_town", "sublocality"}, locality.casefold().removesuffix(" city"), city=True)
+        and (not region or matches({"administrative_area_level_1"}, region.casefold()))
+        and (not country_code or matches({"country"}, country_code.casefold()))
+    )
+
+
 async def search_venues(
     city: str,
     query: str,
     max_results: int = 5,
     client: Optional[httpx.AsyncClient] = None,
     api_key: Optional[str] = None,
+    *,
+    locality: Optional[str] = None,
+    region: str = "",
+    country_code: str = "",
+    strict: bool = False,
 ) -> list[VenueOption]:
     cleaned_city = city.strip()
     cleaned_query = query.strip()
     resolved_key = api_key if api_key is not None else GOOGLE_PLACES_API_KEY
 
-    if not cleaned_city or not cleaned_query or not resolved_key:
+    if not cleaned_city or not cleaned_query:
+        return []
+    if not resolved_key:
+        if strict:
+            raise PlacesUnavailable("Google Places isn’t configured. Set GOOGLE_PLACES_API_KEY on the backend.")
         return []
 
     bounded_max = min(max(max_results, 1), 20)
@@ -117,10 +150,24 @@ async def search_venues(
         )
         response.raise_for_status()
         places = response.json().get("places") or []
-    except httpx.HTTPError:
+    except httpx.HTTPStatusError as exc:
+        if strict:
+            if exc.response.status_code in (401, 403):
+                raise PlacesUnavailable(
+                    "Google Places access was denied. Check the API key and Places API (New) configuration."
+                ) from None
+            if exc.response.status_code == 429:
+                raise PlacesUnavailable("Google Places reached its request limit. Try again later.") from None
+            raise PlacesUnavailable("Google Places could not complete the venue search.") from None
+        return []
+    except (httpx.HTTPError, ValueError):
+        if strict:
+            raise PlacesUnavailable("Google Places could not complete the venue search.") from None
         return []
     finally:
         if owns_client:
             await active_client.aclose()
 
-    return [_map_place_to_venue(place, cleaned_city) for place in places[:bounded_max]]
+    if locality:
+        places = [place for place in places if _matches_city(place, locality, region, country_code)]
+    return [_map_place_to_venue(place, locality or cleaned_city) for place in places[:bounded_max]]

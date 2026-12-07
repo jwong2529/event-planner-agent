@@ -62,6 +62,47 @@ async def _geocode_city(client: httpx.AsyncClient, city: str) -> Optional[dict]:
     return results[0] if results else None
 
 
+async def resolve_city(city: str, client: Optional[httpx.AsyncClient] = None) -> dict:
+    """Resolve a city and its time zone for both forecast and calendar planning."""
+    parts = [part.strip() for part in city.split(",") if part.strip()]
+    if not parts:
+        raise ValueError("Enter a city for the plan.")
+
+    async def search(active_client):
+        response = await active_client.get(
+            GEOCODING_URL, params={"name": parts[0], "count": 20, "language": "en", "format": "json"},
+        )
+        response.raise_for_status()
+        return response.json().get("results") or []
+
+    try:
+        if client is None:
+            async with httpx.AsyncClient(timeout=10) as active_client:
+                results = await search(active_client)
+        else:
+            results = await search(client)
+    except httpx.HTTPError:
+        raise ValueError("City lookup is temporarily unavailable.") from None
+
+    def regions(result):
+        return {str(result.get(key, "")).casefold() for key in ("admin1", "admin2", "country", "country_code")}
+
+    matches = [result for result in results if result.get("timezone")
+               and result.get("feature_code", "PPL").startswith("PPL")
+               and all(part.casefold() in regions(result) for part in parts[1:])]
+    if not matches:
+        raise ValueError("City not found. Try the city followed by its full state or country name.")
+    first = matches[0]
+    same_name_elsewhere = any(
+        item.get("name") == first.get("name")
+        and (item.get("admin1"), item.get("country")) != (first.get("admin1"), first.get("country"))
+        for item in matches[1:]
+    )
+    if same_name_elsewhere:
+        raise ValueError("Multiple cities match. Add the state or country to the city field.")
+    return first
+
+
 def _filter_hourly_window(hourly_data: dict, start_dt: datetime, end_dt: datetime) -> list[dict]:
     times = hourly_data.get("time") or []
     temps = hourly_data.get("temperature_2m") or []
@@ -93,6 +134,8 @@ async def get_hourly_forecast(
     start_iso: str,
     end_iso: str,
     client: Optional[httpx.AsyncClient] = None,
+    *,
+    location: Optional[dict] = None,
 ) -> dict:
     cleaned_city = city.strip()
     if not cleaned_city:
@@ -111,7 +154,7 @@ async def get_hourly_forecast(
     active_client = client or httpx.AsyncClient(timeout=10.0)
 
     try:
-        location = await _geocode_city(active_client, cleaned_city)
+        location = location or await _geocode_city(active_client, cleaned_city)
         if not location:
             return _fallback_response(cleaned_city, start_iso, end_iso, f"City '{cleaned_city}' not found")
 

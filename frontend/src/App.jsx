@@ -1,12 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
-  confirmProposal,
+  confirmChatAction,
   fetchCalendarSession,
   fetchScheduledEvents,
   fetchUsers,
   googleCalendarLoginUrl,
   importCalendarPreferences,
-  sendChatMessage,
+  streamChatMessage,
   updateUserPreferences,
 } from "./api/client.js";
 import AvailabilityPanel from "./components/AvailabilityPanel.jsx";
@@ -17,6 +17,19 @@ import ProgressSidebar from "./components/ProgressSidebar.jsx";
 import ScheduledEventsPanel from "./components/ScheduledEventsPanel.jsx";
 
 const SCHEDULED_EVENTS_KEY = "planner.scheduledEvents";
+const CHAT_SESSION_KEY = "planner.chatSession";
+
+function readChatSession() {
+  const id = crypto.randomUUID();
+  try {
+    const saved = sessionStorage.getItem(CHAT_SESSION_KEY);
+    if (saved) return saved;
+    sessionStorage.setItem(CHAT_SESSION_KEY, id);
+  } catch {
+    // Chat can still run in this tab when storage is unavailable.
+  }
+  return id;
+}
 
 function readScheduledEvents() {
   try {
@@ -28,14 +41,16 @@ function readScheduledEvents() {
 }
 
 export default function App() {
-  const [sessionId] = useState(() => crypto.randomUUID());
+  const [sessionId] = useState(readChatSession);
   const [city, setCity] = useState("");
   const [participants, setParticipants] = useState([]);
   const [profiles, setProfiles] = useState([]);
   const [messages, setMessages] = useState([]);
-  const [proposals, setProposals] = useState([]);
-  const [steps, setSteps] = useState([]);
+  const [chatResult, setChatResult] = useState(null);
+  const [progress, setProgress] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const activeTurn = useRef(null);
   const [scheduledEvents, setScheduledEvents] = useState(readScheduledEvents);
   const [calendarSession, setCalendarSession] = useState(null);
   const [calendarError, setCalendarError] = useState("");
@@ -43,6 +58,11 @@ export default function App() {
   const [calendarConnection] = useState(
     () => new URLSearchParams(window.location.search).get("calendar_connection"),
   );
+  const selection = JSON.stringify([city.trim(), [...participants].sort()]);
+  const currentResult = chatResult?.selection === selection ? chatResult.data : null;
+  const steps = progress?.selection === selection ? progress.steps : [];
+
+  useEffect(() => () => activeTurn.current?.abort(), []);
 
   useEffect(() => {
     fetchUsers()
@@ -120,56 +140,88 @@ export default function App() {
   }
 
   async function handleSend(text) {
-    if (participants.length < 2) {
-      setMessages((prev) => [
-        ...prev,
-        { role: "assistant", content: "Please add at least 2 participants." },
-      ]);
-      return;
-    }
+    if (activeTurn.current || confirming) return;
 
+    const controller = new AbortController();
+    activeTurn.current = controller;
     setMessages((prev) => [...prev, { role: "user", content: text }]);
+    setChatResult(null);
+    setProgress({ selection, steps: [] });
     setLoading(true);
     try {
-      const data = await sendChatMessage({
+      const data = await streamChatMessage({
         session_id: sessionId,
         participant_ids: participants,
         city,
         message: text,
+      }, {
+        signal: controller.signal,
+        onStep(step) {
+          if (controller.signal.aborted) return;
+          setProgress((previous) => {
+            if (previous?.selection !== selection) return previous;
+            const next = [...previous.steps];
+            const index = next.findIndex((item) => item.step_id === step.step_id);
+            if (index < 0) next.push(step);
+            else next[index] = step;
+            return { selection, steps: next };
+          });
+        },
       });
+      if (controller.signal.aborted) return;
       setMessages((prev) => [...prev, { role: "assistant", content: data.reply }]);
-      setProposals(data.proposals || []);
-      setSteps(data.steps || []);
+      setChatResult({ selection, data });
+      setProgress({ selection, steps: data.steps || [] });
     } catch (err) {
+      if (controller.signal.aborted) return;
       setMessages((prev) => [
         ...prev,
-        { role: "assistant", content: `Error: ${err.message}` },
+        { role: "assistant", content: err.message },
       ]);
+      setProgress((previous) => previous && ({
+        ...previous,
+        steps: previous.steps.map((step) => step.status === "running"
+          ? { ...step, status: "error", detail: "Chat ended before this step finished." }
+          : step),
+      }));
     } finally {
-      setLoading(false);
+      if (activeTurn.current === controller) {
+        activeTurn.current = null;
+        setLoading(false);
+      }
     }
   }
 
-  async function handleConfirmProposal(proposal) {
+  function changeSelection(setValue, value) {
+    activeTurn.current?.abort();
+    activeTurn.current = null;
+    setLoading(false);
+    setChatResult(null);
+    setProgress(null);
+    setValue(value);
+  }
+
+  async function handleConfirmAction(actionId) {
+    if (!currentResult || confirming || loading) return;
+    setConfirming(true);
     try {
-      const result = await confirmProposal({
-        session_id: sessionId,
-        proposal,
-        participant_ids: participants,
-      });
+      const result = await confirmChatAction(sessionId, actionId);
       saveScheduledEvent(result);
+      setChatResult(null);
       setMessages((prev) => [
         ...prev,
         {
           role: "assistant",
-          content: `Confirmation submitted for ${proposal.title} (${result.status}).`,
+          content: `${result.title} was ${result.status}.`,
         },
       ]);
     } catch (err) {
       setMessages((prev) => [
         ...prev,
-        { role: "assistant", content: `Failed to confirm: ${err.message}` },
+        { role: "assistant", content: err.message },
       ]);
+    } finally {
+      setConfirming(false);
     }
   }
 
@@ -185,7 +237,7 @@ export default function App() {
             <span className="calendar-icon" aria-hidden="true" />
             {calendarSession?.account ? "Switch Google account" : "Connect Google Calendar"}
           </a>
-          {calendarConnection === "unavailable" && <p role="status">Google Calendar connection is coming soon.</p>}
+          {calendarConnection === "unavailable" && <p role="status">Google Calendar is not configured on the backend.</p>}
           {calendarSession?.account && <p role="status">Connected as {calendarSession.account.email}</p>}
           {calendarConnection === "error" && <p role="alert">Couldn’t connect Google Calendar. Try again.</p>}
           {calendarError && <p role="alert">{calendarError}</p>}
@@ -193,22 +245,24 @@ export default function App() {
       </header>
       <ParticipantSelector
         participants={participants}
-        onChange={setParticipants}
+        onChange={(value) => changeSelection(setParticipants, value)}
         city={city}
-        onCityChange={setCity}
+        onCityChange={(value) => changeSelection(setCity, value)}
       />
       <main>
         <div className="main-grid">
           <ChatPanel
             messages={messages}
-            proposals={proposals}
+            proposals={currentResult?.proposals || []}
+            eventChange={currentResult?.event_change}
             loading={loading}
+            confirming={confirming}
             onSend={handleSend}
-            onConfirmProposal={handleConfirmProposal}
+            onConfirmAction={handleConfirmAction}
           />
           <div className="sidebar-stack">
             <AvailabilityPanel participants={participants} />
-            <ProgressSidebar steps={steps} />
+            <ProgressSidebar steps={steps} loading={loading} />
             <PreferencesPanel
               profiles={profiles}
               participants={participants}

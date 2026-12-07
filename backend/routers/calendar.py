@@ -63,10 +63,18 @@ def get_availability(
 @router.post("/confirm", response_model=ScheduledEvent)
 def confirm_event(payload: ConfirmEventRequest, provider: CalendarProvider):
     with _handle_event_errors():
-        if isinstance(provider, GoogleCalendarProvider):
-            payload = payload.model_copy(update={"participant_ids": provider.participant_emails(payload.participant_ids)})
-            return event_service.confirm_event(payload, provider, owner_id=provider.organizer.user_id)
-        return event_service.confirm_event(payload, provider)
+        return dispatch_confirmation(payload, provider)
+
+
+def dispatch_confirmation(
+    payload: ConfirmEventRequest, provider: event_service.CalendarProvider, *, require_future: bool = False,
+) -> ScheduledEvent:
+    if isinstance(provider, GoogleCalendarProvider):
+        payload = payload.model_copy(update={"participant_ids": provider.participant_emails(payload.participant_ids)})
+        return event_service.confirm_event(
+            payload, provider, owner_id=provider.organizer.user_id, require_future=require_future,
+        )
+    return event_service.confirm_event(payload, provider, require_future=require_future)
 
 
 @router.patch("/reschedule", response_model=ScheduledEvent)

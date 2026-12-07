@@ -6,7 +6,7 @@ from typing import Protocol
 from uuid import NAMESPACE_URL, uuid5
 
 from backend.db import get_connection
-from backend.models import CancelEventRequest, ConfirmEventRequest, RescheduleEventRequest, ScheduledEvent
+from backend.models import CancelEventRequest, ConfirmEventRequest, RescheduleEventRequest, ScheduledEvent, TimeWindow
 from backend.services.memory_service import record_plan_history
 
 
@@ -82,6 +82,10 @@ def _read_owned_event(conn: Connection, event_id: str, owner_id: str | None) -> 
 def _active_busy_intervals(
     conn: Connection, participants: set[str], exclude_event_id: str = ""
 ) -> Iterator[tuple[datetime, datetime]]:
+    aliases = {value.lower() if "@" in value else value for value in participants}
+    for person in conn.execute("SELECT user_id, email FROM users"):
+        if person["user_id"] in aliases or person["email"].lower() in aliases:
+            aliases.update((person["user_id"], person["email"].lower()))
     rows = conn.execute(
         """
         SELECT participant_ids, start_iso, end_iso FROM scheduled_events
@@ -90,7 +94,10 @@ def _active_busy_intervals(
         (exclude_event_id,),
     )
     for row in rows:
-        if participants.intersection(json.loads(row["participant_ids"])):
+        if any(
+            (value.lower() if "@" in value else value) in aliases
+            for value in json.loads(row["participant_ids"])
+        ):
             yield _parse_timestamp(row["start_iso"]), _parse_timestamp(row["end_iso"])
 
 
@@ -129,6 +136,7 @@ def _record_event_change(
 
 def confirm_event(
     payload: ConfirmEventRequest, provider: CalendarProvider, *, owner_id: str | None = None,
+    require_future: bool = False,
 ) -> ScheduledEvent:
     proposal = payload.proposal
     participants = list(dict.fromkeys(participant.strip() for participant in payload.participant_ids))
@@ -160,6 +168,8 @@ def confirm_event(
             if set(existing.participant_ids) != set(participants):
                 raise EventConflict("This proposal is already associated with different participants")
             return existing
+        if require_future:
+            _ensure_future(start)
         _ensure_available(conn, event)
         event.calendar_event_id = provider.create(event)
         values = event.model_dump()
@@ -184,6 +194,8 @@ def confirm_event(
 
 def reschedule_event(
     payload: RescheduleEventRequest, provider: CalendarProvider, *, owner_id: str | None = None,
+    expected_times: tuple[str, str] | None = None,
+    require_future: bool = False,
 ) -> ScheduledEvent:
     start, end = _validate_times(payload.new_start_iso, payload.new_end_iso)
     with get_connection() as conn:
@@ -195,6 +207,9 @@ def reschedule_event(
             _parse_timestamp(current.end_iso) == _parse_timestamp(end)
         ):
             return current
+        _ensure_current_times(current, expected_times)
+        if require_future:
+            _ensure_future(start)
         updated = current.model_copy(update={"start_iso": start, "end_iso": end, "status": "rescheduled"})
         _ensure_available(conn, updated)
         provider.reschedule(current, updated)
@@ -208,11 +223,13 @@ def reschedule_event(
 
 def cancel_event(
     payload: CancelEventRequest, provider: CalendarProvider, *, owner_id: str | None = None,
+    expected_times: tuple[str, str] | None = None,
 ) -> ScheduledEvent:
     with get_connection() as conn:
         conn.execute("BEGIN IMMEDIATE")
         event = _read_owned_event(conn, payload.event_id, owner_id)
         if event.status != "cancelled":
+            _ensure_current_times(event, expected_times)
             provider.cancel(event, payload.reason)
             event.status = "cancelled"
             conn.execute(
@@ -220,6 +237,28 @@ def cancel_event(
             )
             _record_event_change(conn, event)
     return event
+
+
+def _ensure_current_times(event: ScheduledEvent, expected: tuple[str, str] | None) -> None:
+    if expected is not None and (event.start_iso, event.end_iso) != expected:
+        raise EventConflict("This event changed after the preview. Request a new preview.")
+
+
+def _ensure_future(start_iso: str) -> None:
+    if _parse_timestamp(start_iso) <= datetime.now(timezone.utc):
+        raise EventConflict("This time has already started. Request a new preview.")
+
+
+def preview_reschedule(current: ScheduledEvent, window: TimeWindow, provider: CalendarProvider) -> None:
+    """Read-only preview check. The confirmed write repeats conflict checks."""
+    from backend.services.google_calendar import GoogleCalendarProvider
+
+    start, end = _validate_times(window.start_iso, window.end_iso)
+    updated = current.model_copy(update={"start_iso": start, "end_iso": end})
+    with get_connection() as conn:
+        _ensure_available(conn, updated)
+    if isinstance(provider, GoogleCalendarProvider):
+        provider.check_reschedule_availability(current, updated)
 
 
 def list_google_events(owner_id: str) -> list[ScheduledEvent]:
