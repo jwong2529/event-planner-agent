@@ -21,7 +21,7 @@ Set the following in your local `.env` as needed:
 
 ```dotenv
 GEMINI_API_KEY=
-GEMINI_PLANNER_MODEL=gemini-3.1-flash-lite
+GEMINI_PLANNER_MODEL=gemini-3.8-flash
 GOOGLE_CLIENT_ID=
 GOOGLE_CLIENT_SECRET=
 GOOGLE_REDIRECT_URI=http://localhost:8000/api/auth/callback
