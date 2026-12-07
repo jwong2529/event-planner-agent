@@ -84,15 +84,15 @@ export default function App() {
     async function loadCalendar() {
       try {
         const session = await fetchCalendarSession();
-        const events = session.account ? await fetchScheduledEvents() : [];
         if (!active) return;
-        if (session.enabled) setScheduledEvents(events);
         setCalendarSession(session);
         if (session.account) {
           setParticipants((current) => current.includes(session.account.email)
             ? current
             : [session.account.email, ...current]);
         }
+        const events = session.account ? await fetchScheduledEvents() : [];
+        if (active && session.enabled) setScheduledEvents(events);
       } catch (err) {
         if (active) setCalendarError(err.message);
       }
@@ -149,7 +149,8 @@ export default function App() {
   }
 
   async function handleSend(text) {
-    if (activeTurn.current || confirming || reviewAction) return;
+    if (activeTurn.current || confirming || reviewAction || !calendarSession
+      || (calendarSession.enabled && !calendarSession.account)) return;
     if (!city.trim()) {
       document.getElementById("city-input")?.focus();
       return;
@@ -187,6 +188,7 @@ export default function App() {
       setProgress({ selection, steps: data.steps || [] });
     } catch (err) {
       if (controller.signal.aborted) return;
+      if (err.status === 401) setCalendarSession((previous) => ({ ...previous, enabled: true, account: null }));
       setMessages((prev) => [
         ...prev,
         { role: "assistant", content: err.message },
@@ -299,6 +301,9 @@ export default function App() {
             eventChange={currentResult?.event_change}
             loading={loading}
             confirming={confirming}
+            calendarRequired={Boolean(calendarSession?.enabled && !calendarSession.account)}
+            calendarChecking={!calendarSession && !calendarError}
+            calendarUnavailable={!calendarSession && Boolean(calendarError)}
             onSend={handleSend}
             onConfirmAction={reviewCalendarAction}
             cityMissing={!city.trim()}

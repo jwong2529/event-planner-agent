@@ -2,9 +2,11 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import RecommendationCard from "./RecommendationCard.jsx";
 
 export default function ChatPanel({
-  messages, proposals, eventChange, loading, confirming, onSend, onConfirmAction, cityMissing,
+  messages, proposals, eventChange, loading, confirming, onSend, onConfirmAction,
+  cityMissing, calendarRequired, calendarChecking, calendarUnavailable,
 }) {
   const [draft, setDraft] = useState("");
+  const connectionBlocked = calendarRequired || calendarChecking || calendarUnavailable;
   const conversation = useRef(null);
   const composerInput = useRef(null);
   const followLatest = useRef(true);
@@ -30,7 +32,7 @@ export default function ChatPanel({
   function handleSubmit(e) {
     e.preventDefault();
     const text = draft.trim();
-    if (!text || loading || confirming) {
+    if (!text || loading || confirming || connectionBlocked) {
       return;
     }
     if (cityMissing) {
@@ -113,6 +115,8 @@ export default function ChatPanel({
       {loading && <p className="planning-note" role="status">Checking options for your group… See activity for details.</p>}
       </div>
       <div className="composer">
+      {calendarChecking && <p className="field-help" role="status">Checking your calendar connection…</p>}
+      {calendarUnavailable && <p className="field-help" role="alert">Couldn’t check your calendar connection. Reload the page to try again.</p>}
       {cityMissing && <p className="field-help" role="status">Enter a city in the required field above before sending a message.</p>}
       <form className="chat-form" onSubmit={handleSubmit}>
         <textarea
@@ -130,7 +134,7 @@ export default function ChatPanel({
           }}
           disabled={loading || confirming}
         />
-        <button className="primary-btn" type="submit" disabled={loading || confirming || !draft.trim()}>
+        <button className="primary-btn" type="submit" disabled={loading || confirming || connectionBlocked || !draft.trim()}>
           {loading ? "Planning…" : confirming ? "Confirming…" : "Send"}
         </button>
       </form>
