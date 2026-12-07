@@ -31,18 +31,13 @@ function readScheduledEvents() {
 }
 
 export default function App() {
-  const [initialChat] = useState(() => {
-    try { return readChatState(window.sessionStorage); } catch { return readChatState(null); }
-  });
-  const [sessionId, setSessionId] = useState(initialChat.sessionId);
-  const [city, setCity] = useState(initialChat.city);
-  const [participants, setParticipants] = useState(initialChat.participants);
+  const [sessionId, setSessionId] = useState(() => crypto.randomUUID());
+  const [city, setCity] = useState("");
+  const [participants, setParticipants] = useState([]);
   const [profiles, setProfiles] = useState([]);
-  const [messages, setMessages] = useState(initialChat.messages);
-  const [chatResult, setChatResult] = useState(initialChat.chatResult);
-  const [progress, setProgress] = useState(() => initialChat.chatResult
-    ? { selection: initialChat.chatResult.selection, steps: initialChat.chatResult.data.steps || [] }
-    : null);
+  const [messages, setMessages] = useState([]);
+  const [chatResult, setChatResult] = useState(null);
+  const [progress, setProgress] = useState(null);
   const [loading, setLoading] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [reviewAction, setReviewAction] = useState(null);
@@ -63,10 +58,14 @@ export default function App() {
   useEffect(() => () => activeTurn.current?.abort(), []);
 
   useEffect(() => {
+    if (!calendarSession) return;
+    const accountId = calendarSession.enabled ? (calendarSession.account?.user_id ?? null) : "local";
     try {
-      saveChatState(window.sessionStorage, { sessionId, city, participants, messages, chatResult, pending: loading || confirming });
+      saveChatState(window.sessionStorage, {
+        accountId, sessionId, city, participants, messages, chatResult, pending: loading || confirming,
+      });
     } catch {}
-  }, [sessionId, city, participants, messages, chatResult, loading, confirming]);
+  }, [calendarSession, sessionId, city, participants, messages, chatResult, loading, confirming]);
 
   useEffect(() => {
     fetchUsers()
@@ -80,12 +79,26 @@ export default function App() {
       try {
         const session = await fetchCalendarSession();
         if (!active) return;
-        setCalendarSession(session);
-        if (session.account) {
-          setParticipants((current) => current.includes(session.account.email)
-            ? current
-            : [session.account.email, ...current]);
+        const accountId = session.enabled ? (session.account?.user_id ?? null) : "local";
+        let restored;
+        try {
+          restored = readChatState(window.sessionStorage, accountId);
+        } catch {
+          restored = readChatState(null, accountId);
         }
+        setSessionId(restored.sessionId);
+        setCity(restored.city);
+        setMessages(restored.messages);
+        setChatResult(restored.chatResult);
+        setProgress(restored.chatResult
+          ? { selection: restored.chatResult.selection, steps: restored.chatResult.data.steps || [] }
+          : null);
+        setParticipants(
+          session.account && !restored.participants.includes(session.account.email)
+            ? [session.account.email, ...restored.participants]
+            : restored.participants,
+        );
+        setCalendarSession(session);
         const events = session.account ? await fetchScheduledEvents() : [];
         if (active && session.enabled) setScheduledEvents(events);
       } catch (err) {

@@ -41,3 +41,13 @@ test("legacy sessions and unreadable storage start a fresh visible conversation"
   assert.deepEqual(readChatState(store).messages, []);
   assert.deepEqual(readChatState(null).messages, []);
 });
+
+test("switching accounts does not restore another account's chat history", () => {
+  const store = storage();
+  saveChatState(store, { ...conversation, accountId: "google:alice" });
+  assert.deepEqual(readChatState(store, "google:alice").messages, conversation.messages);
+  const switched = readChatState(store, "google:bob");
+  assert.notEqual(switched.sessionId, conversation.sessionId);
+  assert.deepEqual(switched.messages, []);
+  assert.deepEqual(switched.participants, []);
+});
