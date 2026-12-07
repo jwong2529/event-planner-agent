@@ -83,7 +83,9 @@ export async function streamChatMessage(payload, { signal, onStep }) {
   });
   if (!response.ok) {
     const error = await response.json().catch(() => ({}));
-    throw new Error(typeof error.detail === "string" ? error.detail : "Chat could not start.");
+    const failure = new Error(typeof error.detail === "string" ? error.detail : "Chat could not start.");
+    failure.status = response.status;
+    throw failure;
   }
   if (!response.body) throw new Error("Chat progress is unavailable.");
 

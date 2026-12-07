@@ -38,5 +38,9 @@ test("reports an actionable calendar sign-in error", async (t) => {
   t.mock.method(globalThis, "fetch", async () => Response.json(
     { detail: "Connect Google Calendar to continue." }, { status: 401 },
   ));
-  await assert.rejects(streamChatMessage({}, { onStep() {} }), /Connect Google Calendar/);
+  await assert.rejects(streamChatMessage({}, { onStep() {} }), (error) => {
+    assert.equal(error.status, 401);
+    assert.match(error.message, /Connect Google Calendar/);
+    return true;
+  });
 });
