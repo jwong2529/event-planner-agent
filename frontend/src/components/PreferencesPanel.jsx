@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 function splitCsv(value) {
   return value
@@ -10,7 +10,6 @@ function splitCsv(value) {
 export default function PreferencesPanel({
   profiles, participants, onSaveProfile, calendarAccount, onImportHistory, historyStatus,
 }) {
-  const [userId, setUserId] = useState("");
   const [email, setEmail] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [budget, setBudget] = useState("");
@@ -24,15 +23,40 @@ export default function PreferencesPanel({
     (p) => participants.includes(p.user_id) || participants.includes(p.email)
   );
 
+  const activeProfile = calendarAccount
+    ? profiles.find((p) => p.user_id === calendarAccount.user_id || p.email === calendarAccount.email)
+    : profiles.find((p) => p.email === email.trim());
+
+  useEffect(() => {
+    if (!activeProfile) {
+      return;
+    }
+    if (!calendarAccount) {
+      setDisplayName(activeProfile.display_name || "");
+    }
+    setBudget(activeProfile.budget_preference || "");
+    setLiked((activeProfile.liked_activities || []).join(", "));
+    setDisliked((activeProfile.disliked_activities || []).join(", "));
+    setNeighborhoods((activeProfile.preferred_neighborhoods || []).join(", "));
+    setDietary((activeProfile.dietary_restrictions || []).join(", "));
+  }, [activeProfile, calendarAccount]);
+
   async function handleSubmit(e) {
     e.preventDefault();
     setStatus("Saving...");
+    const trimmedEmail = email.trim();
+    const resolvedUserId = calendarAccount
+      ? calendarAccount.user_id
+      : (activeProfile?.user_id || trimmedEmail);
+    const resolvedEmail = calendarAccount ? calendarAccount.email : trimmedEmail;
+    const resolvedDisplayName = calendarAccount ? calendarAccount.display_name : displayName.trim();
+
     try {
       await onSaveProfile({
-        user_id: userId.trim(),
-        email: email.trim(),
-        display_name: displayName.trim(),
-        budget_preference: budget.trim() || null,
+        user_id: resolvedUserId,
+        email: resolvedEmail,
+        display_name: resolvedDisplayName,
+        budget_preference: budget || null,
         liked_activities: splitCsv(liked),
         disliked_activities: splitCsv(disliked),
         preferred_neighborhoods: splitCsv(neighborhoods),
@@ -79,45 +103,42 @@ export default function PreferencesPanel({
 
       <form onSubmit={handleSubmit}>
         <h3>Save / Update Preferences</h3>
-        <div>
-          <label htmlFor="pref-user-id">User ID</label>
-          <input
-            id="pref-user-id"
-            type="text"
-            value={userId}
-            onChange={(e) => setUserId(e.target.value)}
-            required
-          />
-        </div>
-        <div>
-          <label htmlFor="pref-email">Email</label>
-          <input
-            id="pref-email"
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            required
-          />
-        </div>
-        <div>
-          <label htmlFor="pref-name">Display Name</label>
-          <input
-            id="pref-name"
-            type="text"
-            value={displayName}
-            onChange={(e) => setDisplayName(e.target.value)}
-            required
-          />
-        </div>
+        {!calendarAccount && (
+          <>
+            <div>
+              <label htmlFor="pref-email">Email</label>
+              <input
+                id="pref-email"
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+              />
+            </div>
+            <div>
+              <label htmlFor="pref-name">Display Name</label>
+              <input
+                id="pref-name"
+                type="text"
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                required
+              />
+            </div>
+          </>
+        )}
         <div>
           <label htmlFor="pref-budget">Budget</label>
-          <input
+          <select
             id="pref-budget"
-            type="text"
             value={budget}
             onChange={(e) => setBudget(e.target.value)}
-            placeholder="$, $$, $$$"
-          />
+          >
+            <option value="">Any</option>
+            <option value="$">$</option>
+            <option value="$$">$$</option>
+            <option value="$$$">$$$</option>
+          </select>
         </div>
         <div>
           <label htmlFor="pref-liked">Liked Activities (comma-separated)</label>

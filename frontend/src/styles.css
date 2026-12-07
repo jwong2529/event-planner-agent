@@ -106,8 +106,8 @@ label { display: block; margin-bottom: 6px; font-size: .875rem; font-weight: 600
   font-size: .875rem;
 }
 
-input, textarea, button, .calendar-link { font: inherit; border-radius: 9px; }
-input, textarea {
+input, textarea, select, button, .calendar-link { font: inherit; border-radius: 9px; }
+input, textarea, select {
   min-width: 0;
   width: 100%;
   min-height: 42px;
