@@ -34,7 +34,7 @@ export default function App() {
   const [initialChat] = useState(() => {
     try { return readChatState(window.sessionStorage); } catch { return readChatState(null); }
   });
-  const [sessionId] = useState(initialChat.sessionId);
+  const [sessionId, setSessionId] = useState(initialChat.sessionId);
   const [city, setCity] = useState(initialChat.city);
   const [participants, setParticipants] = useState(initialChat.participants);
   const [profiles, setProfiles] = useState([]);
@@ -212,6 +212,19 @@ export default function App() {
     setValue(value);
   }
 
+  function handleNewConversation() {
+    if (confirming || reviewAction) return;
+    activeTurn.current?.abort();
+    activeTurn.current = null;
+    setLoading(false);
+    setSessionId(crypto.randomUUID());
+    setMessages([]);
+    setChatResult(null);
+    setProgress(null);
+    setReviewAction(null);
+    setConfirmationError("");
+  }
+
   function reviewCalendarAction(actionId) {
     if (!currentResult || confirming || loading) return;
     const proposal = currentResult.proposals?.find((item) => item.proposal_id === actionId);
@@ -301,6 +314,7 @@ export default function App() {
             calendarUnavailable={!calendarSession && Boolean(calendarError)}
             onSend={handleSend}
             onConfirmAction={reviewCalendarAction}
+            onNewConversation={handleNewConversation}
             cityMissing={!city.trim()}
           />
           <ScheduledEventsPanel events={calendarSession ? scheduledEvents : []} onUpdate={saveScheduledEvent} />
